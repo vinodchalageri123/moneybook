@@ -1,6 +1,6 @@
 "use strict";
 // If the page and this script come from different releases (stale cache), reload once to get a matching pair.
-const APP_VERSION="12";
+const APP_VERSION="13";
 (()=>{ const m=document.querySelector('meta[name="app-version"]'); const want=m&&m.content;
   if(want&&want!==APP_VERSION){ let tried=null; try{ tried=sessionStorage.getItem("mb-vfix"); sessionStorage.setItem("mb-vfix",want); }catch(e){}
     if(tried!==want){ location.reload(); } } })();
@@ -228,7 +228,6 @@ function nextDue(b){
     const d=new Date(now.getFullYear(),now.getMonth()+i,Math.min(28,b.day||1));
     const period=iso(d).slice(0,7);
     if(billPaid(b,period)) continue;
-    if(i===0 && d<now) continue;
     return {date:d,period};
   }
   const d=new Date(now.getFullYear(),now.getMonth()+3,b.day||1); return {date:d,period:iso(d).slice(0,7)};
@@ -244,7 +243,13 @@ function planSummary(){
   const openTotal=open.reduce((s,p)=>s+p.amount,0);
   const back=(S.config.plans||[]).filter(p=>p.reimb&&!planBack(p)).reduce((s,p)=>s+p.amount,0);
   const goalsNeed=S.config.goals.reduce((s,g)=>s+goalMonthly(g),0);
-  return {cash,bills,billsTotal,open,openTotal,back,goalsNeed,left:cash-billsTotal-openTotal-goalsNeed};
+  // Challenge days still to save before the next salary (today included if not ticked yet)
+  let chNeed=0;
+  (S.config.challenges||[]).forEach(h=>{ const done=chEntries(h), tn=Math.max(1,chTodayN(h));
+    const endN=Math.min(h.days,Math.floor((horizon-new Date(h.startDate+"T00:00:00"))/86400000)+1);
+    for(let n=tn;n<=endN;n++) if(!done[n]) chNeed+=chAmt(h,n); });
+  chNeed=Math.round(chNeed*100)/100;
+  return {cash,bills,billsTotal,open,openTotal,back,goalsNeed,chNeed,left:cash-billsTotal-openTotal-goalsNeed-chNeed};
 }
 const dshort = d => d.toLocaleDateString("en-IN",{day:"numeric",month:"short"});
 const ordinal = n => n+(n%10===1&&n!==11?"st":n%10===2&&n!==12?"nd":n%10===3&&n!==13?"rd":"th");
@@ -307,13 +312,14 @@ function renderPlan(){
       <div><span>Bills due before next salary (${p.bills.length})</span><span class="out">${fmt(-p.billsTotal)}</span></div>
       <div><span>Planned purchases (${p.open.length})</span><span class="out">${fmt(-p.openTotal)}</span></div>
       <div><span>Goal savings this month</span><span class="gold">${fmt(-p.goalsNeed)}</span></div>
+      ${p.chNeed?`<div><span>Challenge days left this month</span><span class="gold">${fmt(-p.chNeed)}</span></div>`:""}
       <div class="tot"><span>Free to use</span><span>${fmt(p.left)}</span></div>
       ${p.back?`<div><span>Money coming back later</span><span class="in">+${fmt(p.back)}</span></div>`:""}
     </div>`;
   const bills=(S.config.bills||[]).map(b=>({b,...nextDue(b)})).sort((a,c)=>a.date-c.date);
   $("#bills").innerHTML = bills.length ? bills.map(({b,date,period})=>`<div class="item">
       <span class="ic">${esc(EXP[b.cat]||"•")}</span>
-      <button class="main" data-bill="${esc(b.id)}"><span class="t">${esc(b.name)}${b.varies?'<span class="tag est">varies</span>':""}</span><span class="s">${ordinal(b.day)} of every month · next ${dshort(date)}</span></button>
+      <button class="main" data-bill="${esc(b.id)}"><span class="t">${esc(b.name)}${b.varies?'<span class="tag est">varies</span>':""}</span><span class="s">${ordinal(b.day)} of every month · ${date<new Date(new Date().toDateString())?`<b class="out">overdue since ${dshort(date)}</b>`:`next ${dshort(date)}`}</span></button>
       <span class="side"><span class="num" style="font-weight:700">${b.varies?"≈":""}${fmt(b.amount)}</span><button class="btn ghost sm" data-paybill="${esc(b.id)}" data-period="${period}">Mark paid</button></span></div>`).join("")
     : `<div class="empty">Add things you pay every month, like rent or an EMI.</div>`;
   const plans=(S.config.plans||[]).slice().sort((a,c)=>(!!planBought(a)-!!planBought(c)));
