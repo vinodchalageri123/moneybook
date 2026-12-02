@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Money Book">
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="app-version" content="11">
+<meta name="app-version" content="12">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>Money Book</title>
@@ -371,7 +371,7 @@ dialog .qbtn{background:var(--paper)}
     <button type="button" data-type="income">Received</button>
     <button type="button" data-type="transfer">Moved</button>
   </div>
-  <label>Amount (₹)<input class="amount-in num" id="tx-amt" type="number" inputmode="decimal" min="0" step="0.01" required></label>
+  <label>Amount (₹)<input step="0.01" inputmode="decimal" class="amount-in num" id="tx-amt" type="number" min="0" required></label>
   <div class="row2">
     <label id="tx-cat-l">Category<select id="tx-cat"></select></label>
     <label>Date<input id="tx-date" type="date" required></label>
@@ -395,11 +395,11 @@ dialog .qbtn{background:var(--paper)}
   <h3 id="goal-title">New goal</h3>
   <label>What are you saving for?<input id="g-name" type="text" maxlength="40" required placeholder="e.g. New laptop"></label>
   <div class="row2">
-    <label>Target amount (₹)<input id="g-target" type="number" inputmode="decimal" min="1" required></label>
+    <label>Target amount (₹)<input step="0.01" inputmode="decimal" id="g-target" type="number" min="1" required></label>
     <label>Target date<input id="g-date" type="date" required></label>
   </div>
   <div class="row2">
-    <label>Already saved (₹)<input id="g-init" type="number" inputmode="decimal" min="0" value="0"></label>
+    <label>Already saved (₹)<input step="0.01" inputmode="decimal" id="g-init" type="number" min="0" value="0"></label>
     <label>Start saving from<input id="g-start" type="date"></label>
   </div>
   <p class="hint">Leave the start date empty to begin saving now. Set it to queue this goal after another one.</p>
@@ -411,7 +411,7 @@ dialog .qbtn{background:var(--paper)}
 
 <dialog id="d-fund"><form class="dlg" method="dialog" id="f-fund">
   <h3 id="fund-title">Add to goal</h3>
-  <label>Amount (₹)<input class="amount-in num" id="fd-amt" type="number" inputmode="decimal" min="0" step="0.01" required></label>
+  <label>Amount (₹)<input step="0.01" inputmode="decimal" class="amount-in num" id="fd-amt" type="number" min="0" required></label>
   <div class="row2">
     <label>From account<select id="fd-acc"></select></label>
     <label>Date<input id="fd-date" type="date" required></label>
@@ -425,7 +425,7 @@ dialog .qbtn{background:var(--paper)}
   <label>Name<input id="a-name" type="text" maxlength="30" required placeholder="e.g. HDFC Savings"></label>
   <div class="row2">
     <label>Type<select id="a-type"><option>Bank</option><option>Cash</option><option>Wallet / UPI</option><option>Credit card</option><option>Investment</option></select></label>
-    <label>Starting balance (₹)<input id="a-open" type="number" inputmode="decimal" value="0"></label>
+    <label>Starting balance (₹)<input step="0.01" inputmode="decimal" id="a-open" type="number" value="0"></label>
   </div>
   <p class="hint">For a credit card, enter what you owe as a negative number.</p>
   <div class="dlg-acts">
@@ -438,7 +438,7 @@ dialog .qbtn{background:var(--paper)}
   <h3 id="bill-title">Add monthly bill</h3>
   <label>Name<input id="b-name" type="text" maxlength="30" required placeholder="e.g. Rent"></label>
   <div class="row2">
-    <label>Amount (₹)<input id="b-amt" type="number" inputmode="decimal" min="1" required></label>
+    <label>Amount (₹)<input step="0.01" inputmode="decimal" id="b-amt" type="number" min="1" required></label>
     <label>Due on day<input id="b-day" type="number" inputmode="numeric" min="1" max="28" value="1" required></label>
   </div>
   <div class="row2">
@@ -456,7 +456,7 @@ dialog .qbtn{background:var(--paper)}
   <h3 id="plan-title">Add planned purchase</h3>
   <label>What do you need?<input id="p-name" type="text" maxlength="40" required></label>
   <div class="row2">
-    <label>Amount (₹)<input id="p-amt" type="number" inputmode="decimal" min="1" required></label>
+    <label>Amount (₹)<input step="0.01" inputmode="decimal" id="p-amt" type="number" min="1" required></label>
     <label>Category<select id="p-cat"></select></label>
   </div>
   <label class="check"><input type="checkbox" id="p-est"> This is an estimate</label>
@@ -470,7 +470,7 @@ dialog .qbtn{background:var(--paper)}
 <dialog id="d-quick"><form class="dlg" id="f-quick">
   <div class="qhead"><h3>Add a spend</h3><button type="button" class="link" data-editbtns="1">Edit buttons</button></div>
   <div id="q-form" class="qform">
-    <input class="amount-in num" id="q-amt" type="number" inputmode="decimal" min="0" step="0.01" placeholder="₹ Amount" aria-label="Amount in rupees">
+    <input step="0.01" inputmode="decimal" class="amount-in num" id="q-amt" type="number" min="0" placeholder="₹ Amount" aria-label="Amount in rupees">
     <input id="q-note" type="text" maxlength="80" autocomplete="off" placeholder="What for? e.g. auto to office, medicine" aria-label="What was it for">
     <div class="qcat"><label for="q-cat">Category</label><select id="q-cat"></select></div>
     <p class="hint" id="q-why" aria-live="polite"></p>
@@ -519,7 +519,7 @@ dialog .qbtn{background:var(--paper)}
   <h3>Match bank balance</h3>
   <p class="hint">Missed a few entries? Enter what your bank app shows now. The difference is added as one Miscellaneous entry.</p>
   <label>Account<select id="mt-acc"></select></label>
-  <label>Balance in your bank app (₹)<input class="amount-in num" id="mt-amt" type="number" inputmode="decimal" step="0.01" required></label>
+  <label>Balance in your bank app (₹)<input step="0.01" inputmode="decimal" class="amount-in num" id="mt-amt" type="number" required></label>
   <p class="hint num" id="mt-diff"></p>
   <div class="dlg-acts"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn">Match balance</button></div>
 </form></dialog>
@@ -533,8 +533,8 @@ dialog .qbtn{background:var(--paper)}
   </div>
   <label>Name<input id="ch-name" type="text" maxlength="30" required placeholder="e.g. 100-day challenge"></label>
   <div class="row2">
-    <label>Day 1 amount (₹)<input id="ch-start" type="number" inputmode="decimal" min="1" step="1" required></label>
-    <label>Increase each day (₹)<input id="ch-step" type="number" inputmode="decimal" min="0" step="1" required></label>
+    <label>Day 1 amount (₹)<input step="0.01" inputmode="decimal" id="ch-start" type="number" min="0.01" required></label>
+    <label>Increase each day (₹)<input step="0.01" inputmode="decimal" id="ch-step" type="number" min="0" required></label>
   </div>
   <div class="row2">
     <label>Number of days<input id="ch-days" type="number" inputmode="numeric" min="1" max="366" required></label>
@@ -542,7 +542,7 @@ dialog .qbtn{background:var(--paper)}
   </div>
   <div class="row2">
     <label>Money comes from<select id="ch-acc"></select></label>
-    <label>Remind me to move it at (₹)<input id="ch-cashat" type="number" inputmode="numeric" min="0" step="1" placeholder="Off"></label>
+    <label>Remind me to move it at (₹)<input step="0.01" inputmode="decimal" id="ch-cashat" type="number" min="0" placeholder="Off"></label>
   </div>
   <div class="ch-prev num" id="ch-prev" aria-live="polite"></div>
   <p class="hint" id="ch-note" hidden>Days you've already ticked keep the amount you saved. New amounts apply to the days still to come.</p>
@@ -554,7 +554,7 @@ dialog .qbtn{background:var(--paper)}
 
 <dialog id="d-wd"><form class="dlg" method="dialog" id="f-wd">
   <h3 id="wd-title">Move to cash</h3>
-  <label>Amount (₹)<input class="amount-in num" id="wd-amt" type="number" inputmode="decimal" min="1" step="0.01" required></label>
+  <label>Amount (₹)<input step="0.01" inputmode="decimal" class="amount-in num" id="wd-amt" type="number" min="1" required></label>
   <div class="row2">
     <label>Move to<select id="wd-acc"></select></label>
     <label>Date<input id="wd-date" type="date" required></label>
@@ -565,7 +565,7 @@ dialog .qbtn{background:var(--paper)}
 
 <div class="toast" id="toast" role="status"></div>
 
-<script src="vendor/supabase.js?v=11"></script>
-<script src="app.js?v=11"></script>
+<script src="vendor/supabase.js?v=12"></script>
+<script src="app.js?v=12"></script>
 </body>
 </html>

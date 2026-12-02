@@ -1,6 +1,6 @@
 "use strict";
 // If the page and this script come from different releases (stale cache), reload once to get a matching pair.
-const APP_VERSION="11";
+const APP_VERSION="12";
 (()=>{ const m=document.querySelector('meta[name="app-version"]'); const want=m&&m.content;
   if(want&&want!==APP_VERSION){ let tried=null; try{ tried=sessionStorage.getItem("mb-vfix"); sessionStorage.setItem("mb-vfix",want); }catch(e){}
     if(tried!==want){ location.reload(); } } })();
@@ -8,7 +8,7 @@ const EXP = {Food:"🍛",Groceries:"🛒",Rent:"🏠",EMI:"🏦",Transport:"🛵
 const INC = {Salary:"💼",Freelance:"🧑‍💻","Side hustle":"🎥",Reimbursement:"↩️",Interest:"📈",Gift:"🎁",Other:"•"};
 const $ = s => document.querySelector(s);
 const uid = () => Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4);
-const fmt = n => (n<0?"−":"")+"₹"+Math.abs(Math.round(n)).toLocaleString("en-IN");
+const fmt = n => { const v=Math.round(Math.abs(+n||0)*100)/100; return (n<0&&v?"−":"")+"₹"+v.toLocaleString("en-IN",{minimumFractionDigits:v%1?2:0,maximumFractionDigits:2}); };
 const iso = d => d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
 const today = () => iso(new Date());
 const mkey = d => d.slice(0,7);
