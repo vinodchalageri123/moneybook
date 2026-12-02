@@ -1,6 +1,6 @@
 "use strict";
 // If the page and this script come from different releases (stale cache), reload once to get a matching pair.
-const APP_VERSION="13";
+const APP_VERSION="14";
 (()=>{ const m=document.querySelector('meta[name="app-version"]'); const want=m&&m.content;
   if(want&&want!==APP_VERSION){ let tried=null; try{ tried=sessionStorage.getItem("mb-vfix"); sessionStorage.setItem("mb-vfix",want); }catch(e){}
     if(tried!==want){ location.reload(); } } })();
@@ -319,7 +319,7 @@ function renderPlan(){
   const bills=(S.config.bills||[]).map(b=>({b,...nextDue(b)})).sort((a,c)=>a.date-c.date);
   $("#bills").innerHTML = bills.length ? bills.map(({b,date,period})=>`<div class="item">
       <span class="ic">${esc(EXP[b.cat]||"•")}</span>
-      <button class="main" data-bill="${esc(b.id)}"><span class="t">${esc(b.name)}${b.varies?'<span class="tag est">varies</span>':""}</span><span class="s">${ordinal(b.day)} of every month · ${date<new Date(new Date().toDateString())?`<b class="out">overdue since ${dshort(date)}</b>`:`next ${dshort(date)}`}</span></button>
+      <button class="main" data-bill="${esc(b.id)}"><span class="t">${esc(b.name)}${b.varies?'<span class="tag est">varies</span>':""}</span><span class="s">${b.flex?`Any day in the month · ${date.toLocaleDateString("en-IN",{month:"long"})}`:`${ordinal(b.day)} of every month · ${date<new Date(new Date().toDateString())?`<b class="out">overdue since ${dshort(date)}</b>`:`next ${dshort(date)}`}`}</span></button>
       <span class="side"><span class="num" style="font-weight:700">${b.varies?"≈":""}${fmt(b.amount)}</span><button class="btn ghost sm" data-paybill="${esc(b.id)}" data-period="${period}">Mark paid</button></span></div>`).join("")
     : `<div class="empty">Add things you pay every month, like rent or an EMI.</div>`;
   const plans=(S.config.plans||[]).slice().sort((a,c)=>(!!planBought(a)-!!planBought(c)));
@@ -481,12 +481,12 @@ let editBill=null, editPlan=null;
 function openBill(b){
   if(!S.config.accounts.length){ toast("Add an account first"); location.hash="accounts"; openAcct(); return; }
   editBill=b||null; $("#bill-title").textContent=b?"Edit bill":"Add monthly bill"; $("#b-del").hidden=!b;
-  $("#b-name").value=b?b.name:""; $("#b-amt").value=b?b.amount:""; $("#b-day").value=b?b.day:1; $("#b-var").checked=!!(b&&b.varies);
+  $("#b-name").value=b?b.name:""; $("#b-amt").value=b?b.amount:""; $("#b-day").value=b?b.day:1; $("#b-var").checked=!!(b&&b.varies); $("#b-flex").checked=!!(b&&b.flex);
   opts("#b-cat",EXP,b?b.cat:"Bills"); accOpts("#b-acc",b?b.acc:S.config.accounts[0].id);
   $("#d-bill").showModal();
 }
 $("#f-bill").onsubmit=()=>{
-  const b={id:editBill?editBill.id:uid(),name:$("#b-name").value.trim(),amount:+$("#b-amt").value,day:Math.min(28,Math.max(1,+$("#b-day").value||1)),cat:$("#b-cat").value,acc:$("#b-acc").value,varies:$("#b-var").checked};
+  const b={id:editBill?editBill.id:uid(),name:$("#b-name").value.trim(),amount:+$("#b-amt").value,day:Math.min(28,Math.max(1,+$("#b-day").value||1)),cat:$("#b-cat").value,acc:$("#b-acc").value,varies:$("#b-var").checked,flex:$("#b-flex").checked};
   if(editBill) Object.assign(S.config.bills.find(x=>x.id===b.id),b); else S.config.bills.push(b);
   persist("config"); render(); toast(editBill?"Bill updated":"Bill added");
 };

@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Money Book">
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="app-version" content="13">
+<meta name="app-version" content="14">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>Money Book</title>
@@ -446,6 +446,7 @@ dialog .qbtn{background:var(--paper)}
     <label>Paid from<select id="b-acc"></select></label>
   </div>
   <label class="check"><input type="checkbox" id="b-var"> Amount varies month to month</label>
+  <label class="check"><input type="checkbox" id="b-flex"> No fixed date (any day in the month)</label>
   <div class="dlg-acts">
     <button type="button" class="btn danger sm" id="b-del" hidden>Delete</button><span class="spacer"></span>
     <button type="button" class="btn ghost" data-close>Cancel</button><button class="btn">Save bill</button>
@@ -565,7 +566,7 @@ dialog .qbtn{background:var(--paper)}
 
 <div class="toast" id="toast" role="status"></div>
 
-<script src="vendor/supabase.js?v=13"></script>
-<script src="app.js?v=13"></script>
+<script src="vendor/supabase.js?v=14"></script>
+<script src="app.js?v=14"></script>
 </body>
 </html>
