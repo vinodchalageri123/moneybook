@@ -505,7 +505,7 @@ const DEFAULT_BUTTONS=[
   ["Salon","💇","Other"],["Shopping","🛍️","Shopping"],["Family","👪","Family"],["Gift","🎁","Family"],["Medicine","💊","Health"]
 ].map(([name,emoji,cat],i)=>({id:"d"+i,name,emoji,cat}));
 const buttons=()=>S.config.buttons||DEFAULT_BUTTONS;
-let qDay="today", qAcc=null, qBtn=null;
+let qDay="today", qAcc=null, qBtn=null, qCatManual=false;
 function lastAmount(b){
   const n=b.name.toLowerCase().split(/\s*\/\s*/)[0];
   const hit=allTx().filter(t=>t.type==="expense"&&(t.note||"").toLowerCase().startsWith(n)).sort((a,c)=>(c.date+c.id).localeCompare(a.date+a.id))[0];
@@ -520,36 +520,75 @@ function quickSave(t){
   t.id=uid(); const k=putTx(t); persist(k); render();
   toast(`Saved ${fmt(t.amount)} · ${t.note||t.cat}`,()=>{ persist(removeTx(t)); render(); toast("Removed"); });
 }
+// Guess the category from what you type: your buttons first, then common words, then your past entries.
+const KW={Food:["tea","coffee","chai","breakfast","lunch","dinner","snack","juice","biscuit","hotel","restaurant","swiggy","zomato","idli","dosa","meal","burger","pizza","water","milk","canteen","bakery","darshini","biryani","food","coconut"],
+  Groceries:["grocer","vegetable","veg","fruit","rice","dal","oil","atta","bigbasket","blinkit","zepto","dmart","kirana","provision","sugar","egg"],
+  Transport:["petrol","fuel","diesel","auto","cab","uber","ola","rapido","bus","metro","train","porter","parking","toll","bmtc","ticket"],
+  Vehicle:["tyre","tire","service","challan","puncture","activa","bike","scooty","helmet"],
+  Bills:["recharge","jio","airtel","electricity","bescom","wifi","broadband","dth","gas","cylinder","bill","subscription"],
+  Health:["medicine","doctor","pharmacy","hospital","clinic","tablet","lab","apollo","medical"],
+  Entertainment:["movie","netflix","hotstar","prime","game","candy","bookmyshow","pvr","concert"],
+  Shopping:["amazon","flipkart","myntra","dress","shirt","shoe","clothes","meesho","ajio","jeans"],
+  Family:["mom","amma","mother","father","appa","sister","brother","family","gift"],
+  Education:["exam","course","book","udemy","certification","class","tuition","passport"],
+  Rent:["rent","agreement","deposit"], Gadgets:["earbud","mouse","keyboard","laptop","charger","cable","headphone","battery","cell"],
+  Other:["salon","haircut","stamp","post","xerox","print"]};
+const hasWord=(text,phrase)=>{ const q=phrase.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"); return new RegExp("(^|[^a-z0-9])"+q+"(e?s)?([^a-z0-9]|$)").test(text); };
+function guessCat(text){
+  const t=text.toLowerCase().trim(); if(!t) return null;
+  const toks=t.split(/[^a-z0-9]+/).filter(Boolean);
+  for(const b of buttons()){
+    const parts=b.name.toLowerCase().split("/").map(x=>x.trim()).filter(x=>x.length>=3);
+    const hit=parts.find(p=>hasWord(t,p)); if(hit&&b.cat in EXP) return {cat:b.cat,why:`your “${b.name}” button`};
+  }
+  for(const c of Object.keys(S.config.cats||{})) if(hasWord(t,c.toLowerCase())) return {cat:c,why:`your “${c}” category`};
+  for(const [cat,words] of Object.entries(KW)){ const w=words.find(k=>toks.some(x=>x.startsWith(k))); if(w&&cat in EXP) return {cat,why:`“${w}”`}; }
+  const recent=allTx().filter(x=>x.type==="expense"&&x.note&&!/^Miscellaneous|^UPI|^Cash spends/i.test(x.note)).sort((a,c)=>(c.date+c.id).localeCompare(a.date+a.id));
+  for(const tok of toks.filter(x=>x.length>=3)){ const h=recent.find(x=>x.note.toLowerCase().split(/[^a-z0-9]+/).includes(tok)); if(h&&h.cat in EXP) return {cat:h.cat,why:`your earlier “${h.note}”`}; }
+  return null;
+}
+function autoCat(){
+  if(qCatManual) return;
+  const g=guessCat($("#q-note").value);
+  $("#q-cat").value=g?g.cat:"Other"; $("#q-newcat-l").hidden=true;
+  $("#q-why").textContent=g?`Category picked from ${g.why}. Change it if it's wrong.`:($("#q-note").value.trim()?"No match, so it goes to Other. Pick a category if you like.":"");
+}
 function openQuick(btnId){
   if(!S.config.accounts.length){ toast("Add an account first"); location.hash="accounts"; openAcct(); return; }
   const saved=lsGet("mb-acc");
-  qAcc=S.config.accounts.some(a=>a.id===saved)?saved:S.config.accounts[0].id; qDay="today"; qBtn=null;
-  $("#q-form").hidden=true; $("#q-amt").value=""; $("#q-note").value="";
+  qAcc=S.config.accounts.some(a=>a.id===saved)?saved:S.config.accounts[0].id; qDay="today"; qBtn=null; qCatManual=false;
+  $("#q-amt").value=""; $("#q-note").value=""; $("#q-newcat").value=""; $("#q-newcat-l").hidden=true; $("#q-why").textContent="";
+  catOptions("#q-cat","Other");
   renderQuickTiles(); renderQuickPicks();
   if(!$("#d-quick").open) $("#d-quick").showModal();
-  if(btnId) pickButton(btnId);
+  if(btnId) pickButton(btnId); else setTimeout(()=>$("#q-amt").focus(),50);
 }
 function pickButton(id){
   const b=buttons().find(x=>x.id===id); if(!b) return;
   qBtn=id; renderQuickTiles();
-  $("#q-sel").innerHTML=`${esc(b.emoji)} ${esc(b.name)} <span>· ${esc(b.cat)}</span>`;
-  $("#q-form").hidden=false;
+  $("#q-note").value=b.name; qCatManual=true;
+  $("#q-cat").value=b.cat in EXP?b.cat:"Other"; $("#q-newcat-l").hidden=true;
+  $("#q-why").textContent=`${b.emoji} ${b.name} · ${$("#q-cat").value}`;
   const a=$("#q-amt"); a.value=lastAmount(b);
-  setTimeout(()=>{ a.focus({preventScroll:true}); a.select(); $("#q-form").scrollIntoView({block:"start",behavior:"smooth"}); },50);
+  setTimeout(()=>{ a.focus({preventScroll:true}); a.select(); $("#d-quick").scrollTo?.({top:0,behavior:"smooth"}); },50);
 }
 function renderQuickPicks(){
   $("#q-day").innerHTML=[["today","Today"],["yesterday","Yesterday"]].map(([v,l])=>`<button type="button" class="chip" data-qday="${v}" aria-pressed="${qDay===v}">${l}</button>`).join("");
   $("#q-acc").innerHTML=S.config.accounts.length>1?S.config.accounts.map(a=>`<button type="button" class="chip" data-qacc="${esc(a.id)}" aria-pressed="${qAcc===a.id}">${esc(a.name)}</button>`).join(""):"";
 }
 function qDate(){ const d=new Date(); if(qDay==="yesterday") d.setDate(d.getDate()-1); return iso(d); }
+$("#q-note").addEventListener("input",()=>{ if(qBtn){ const b=buttons().find(x=>x.id===qBtn); if(!b||$("#q-note").value.trim()!==b.name){ qBtn=null; qCatManual=false; renderQuickTiles(); } } autoCat(); });
+$("#q-cat").addEventListener("change",()=>{ qCatManual=true; const n=$("#q-cat").value==="__new"; $("#q-newcat-l").hidden=!n; $("#q-why").textContent=""; if(n) $("#q-newcat").focus(); });
 $("#f-quick").onsubmit=e=>{
   e.preventDefault();
-  const b=buttons().find(x=>x.id===qBtn); if(!b) return;
   const amount=Math.round(+$("#q-amt").value*100)/100;
   if(!(amount>0)||amount>=1e8){ toast("Enter the amount"); $("#q-amt").focus(); return; }
-  const note=$("#q-note").value.trim();
+  let cat=$("#q-cat").value;
+  if(cat==="__new"){ try{ cat=addCategory($("#q-newcat").value,"🏷️"); persist("config"); }catch(m){ toast(m); $("#q-newcat").focus(); return; } }
+  if(!(cat in EXP)) cat="Other";
+  const note=clip($("#q-note").value.trim(),80)||cat;
   $("#d-quick").close();
-  quickSave({type:"expense",amount,cat:b.cat in EXP?b.cat:"Other",date:qDate(),acc:qAcc,note:note?`${b.name} – ${note}`:b.name});
+  quickSave({type:"expense",amount,cat,date:qDate(),acc:qAcc,note});
 };
 $("#d-quick").addEventListener("click",e=>{
   const el=e.target.closest("[data-qday],[data-qacc],[data-qb]"); if(!el) return;

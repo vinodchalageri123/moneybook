@@ -185,6 +185,9 @@ dialog .qbtn{background:var(--paper)}
 .qbtn.add{border-style:dashed;color:var(--muted)}
 .qbtn:active{transform:scale(.96)}
 .qform{display:flex;flex-direction:column;gap:12px}
+.qcat{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:10px}
+.qcat label{font-size:13px;font-weight:600;color:var(--muted)}
+#q-why{margin-top:-6px;min-height:1em}
 .qsel{font-weight:700;font-size:15px}
 .qsel span{color:var(--muted);font-weight:600;font-size:13px}
 .btn.big{padding:14px;font-size:16px;width:100%}
@@ -464,16 +467,19 @@ dialog .qbtn{background:var(--paper)}
 </form></dialog>
 
 <dialog id="d-quick"><form class="dlg" id="f-quick">
-  <div class="qhead"><h3>What did you spend on?</h3><button type="button" class="link" data-editbtns="1">Edit buttons</button></div>
-  <div class="qbtns" id="q-btns"></div>
-  <div id="q-form" class="qform" hidden>
-    <div class="qsel" id="q-sel"></div>
+  <div class="qhead"><h3>Add a spend</h3><button type="button" class="link" data-editbtns="1">Edit buttons</button></div>
+  <div id="q-form" class="qform">
     <input class="amount-in num" id="q-amt" type="number" inputmode="decimal" min="0" step="0.01" placeholder="₹ Amount" aria-label="Amount in rupees">
-    <input id="q-note" type="text" maxlength="80" placeholder="Note (optional)" aria-label="Note">
+    <input id="q-note" type="text" maxlength="80" autocomplete="off" placeholder="What for? e.g. auto to office, medicine" aria-label="What was it for">
+    <div class="qcat"><label for="q-cat">Category</label><select id="q-cat"></select></div>
+    <p class="hint" id="q-why" aria-live="polite"></p>
+    <label id="q-newcat-l" hidden>New category name<input id="q-newcat" type="text" maxlength="24" placeholder="e.g. Fitness"></label>
     <div class="pick" id="q-day" role="group" aria-label="Day"></div>
     <div class="pick" id="q-acc" role="group" aria-label="Paid from"></div>
     <button class="btn big" id="q-save">Save</button>
   </div>
+  <p class="hint" style="margin:4px 0 -4px">Or tap a shortcut to fill it in</p>
+  <div class="qbtns" id="q-btns"></div>
   <div class="dlg-acts"><button type="button" class="link" id="q-more">Received or moved money</button><span class="spacer"></span><button type="button" class="btn ghost" data-close>Close</button></div>
 </form></dialog>
 
