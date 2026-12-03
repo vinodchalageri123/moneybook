@@ -1,6 +1,6 @@
 "use strict";
 // If the page and this script come from different releases (stale cache), reload once to get a matching pair.
-const APP_VERSION="14";
+const APP_VERSION="15";
 (()=>{ const m=document.querySelector('meta[name="app-version"]'); const want=m&&m.content;
   if(want&&want!==APP_VERSION){ let tried=null; try{ tried=sessionStorage.getItem("mb-vfix"); sessionStorage.setItem("mb-vfix",want); }catch(e){}
     if(tried!==want){ location.reload(); } } })();
@@ -37,6 +37,7 @@ function normalize(x){
   if(Array.isArray(c.buttons)) out.config.buttons=c.buttons.filter(b=>b&&typeof b.name==="string"&&b.name.trim()).slice(0,60)
     .map(b=>({id:clip(b.id||uid(),64),name:clip(b.name,24),emoji:clip(b.emoji||"•",8),cat:clip(b.cat||"Other",24)}));
   if(c.cats&&typeof c.cats==="object") Object.keys(c.cats).slice(0,40).forEach(k=>{ const n=clip(k,24).trim(); if(n&&!(n in BASE_EXP)) out.config.cats[n]=clip(c.cats[k]||"🏷️",8); });
+  if(c.payees&&typeof c.payees==="object") Object.keys(c.payees).slice(0,1500).forEach(k=>{ const v=c.payees[k]; if(typeof v==="string"&&v) (out.config.payees=out.config.payees||{})[clip(k,80)]=clip(v,24); });
   const m=x.months||{};
   Object.keys(m).forEach(k=>{ if(/^\d{4}-\d{2}$/.test(k)&&Array.isArray(m[k])) out.months[k]=m[k].filter(t=>t&&typeof t==="object"&&typeof t.amount==="number"&&t.amount>0&&/^\d{4}-\d{2}-\d{2}$/.test(t.date||"")&&["expense","income","transfer","save"].includes(t.type)); });
   return out;
@@ -610,6 +611,151 @@ $("#d-quick").addEventListener("click",e=>{
 $("#q-more").onclick=()=>{ const amt=+$("#q-amt").value||""; $("#d-quick").close(); openTx(null,{type:"income",amount:amt,cat:"Salary",acc:qAcc,date:qDate()}); };
 // Overview tiles open the quick screen with that button chosen
 document.addEventListener("click",e=>{ const el=e.target.closest("#quick [data-qb]"); if(el) openQuick(el.dataset.qb); });
+
+/* ---------- add from a GPay / PhonePe screenshot ---------- */
+const payeeKey=n=>String(n||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+const PAYEE_KW=[["Transport",["indian oil","petroleum","petrol","fuel","filling station","hpcl","bpcl","shell","service station","rapido","uber","ola","namma metro","bmtc","fastag","parking"]],
+  ["Food",["hotel","darshini","cafe","restaurant","bakery","bakers","sweets","tea","chai","coffee","condiments","juice","canteen","food","biryani","mess","swiggy","zomato","dhaba","bhavan","sagar","tiffin"]],
+  ["Groceries",["mart","stores","store","kirana","supermarket","super market","provision","general store","dmart","zepto","blinkit","bigbasket","instamart","vegetable","fruits","milk","dairy","nandini"]],
+  ["Health",["pharmacy","pharma","medical","medicals","chemist","apollo","clinic","hospital","diagnostic","lab"]],
+  ["Bills",["bescom","bwssb","jio","airtel","vodafone","vi prepaid","bsnl","recharge","broadband","act fibernet","electricity","gas","indane","bharat gas","hp gas","tata play","dth"]],
+  ["Entertainment",["bookmyshow","pvr","inox","netflix","hotstar","spotify","prime video"]],
+  ["Shopping",["amazon","flipkart","myntra","ajio","meesho","trends","decathlon"]]];
+function payeeCat(name,dir){
+  const k=payeeKey(name); if(!k) return null;
+  const map=S.config.payees||{}, key=(dir==="in"?"in:":"")+k, pool=dir==="in"?INC:EXP;
+  if(map[key]&&map[key] in pool) return {cat:map[key],why:"remembered"};
+  // the reader can get a letter or two wrong; accept a close match to a remembered payee
+  let best=null,bd=1e9;
+  for(const [mk,mc] of Object.entries(map)){ if((dir==="in")!==mk.startsWith("in:")||!(mc in pool)) continue;
+    const a=mk.replace(/^in:/,""); if(Math.abs(a.length-k.length)>3) continue; const d=levD(a,k); if(d<bd){bd=d;best=mc;} }
+  if(best&&bd<=Math.max(1,Math.floor(k.length*0.15))) return {cat:best,why:"remembered"};
+  if(dir==="in") return null;
+  const t=" "+k+" ";
+  for(const [cat,words] of PAYEE_KW){ if(cat in EXP&&words.some(w=>t.includes(" "+w+" "))) return {cat,why:"name"}; }
+  const g=guessCat(k); return g?{cat:g.cat,why:"name"}:null;
+}
+function levD(a,b){ const d=Array.from({length:a.length+1},(_,i)=>[i]); for(let j=1;j<=b.length;j++) d[0][j]=j;
+  for(let i=1;i<=a.length;i++) for(let j=1;j<=b.length;j++) d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1)); return d[a.length][b.length]; }
+let impRows=[], impAcc=null, impBusy=false, impLoaded=null;
+function loadImporter(){
+  if(window.MBImport) return Promise.resolve();
+  if(!impLoaded) impLoaded=new Promise((ok,bad)=>{ const s=document.createElement("script"); s.src="import.js?v="+APP_VERSION; s.onload=ok; s.onerror=()=>{ impLoaded=null; bad(new Error("Couldn't load the screenshot reader. Check your internet and try again.")); }; document.head.appendChild(s); });
+  return impLoaded;
+}
+function openImport(){
+  if(!S.config.accounts.length){ toast("Add an account first"); return; }
+  if($("#d-quick").open) $("#d-quick").close();
+  const saved=lsGet("mb-acc"); impAcc=S.config.accounts.some(a=>a.id===saved)?saved:S.config.accounts[0].id;
+  impRows=[]; renderImport(); $("#imp-status").textContent="";
+  $("#imp-file").value=""; $("#imp-file").click();
+}
+function markDuplicates(){
+  // a payment already in Money Book (same day, same amount, in/out) is unticked so it isn't counted twice
+  const have={}; allTx().forEach(t=>{ if(t.type!=="expense"&&t.type!=="income") return; const k=t.type+"|"+t.date+"|"+(+t.amount); have[k]=(have[k]||0)+1; });
+  impRows.forEach(r=>{ if(r.manual) return; const k=(r.dir==="in"?"income":"expense")+"|"+r.date+"|"+(+r.amount);
+    if(have[k]>0){ have[k]--; if(!r.dupSeen){ r.dup=true; r.on=false; } } else r.dup=false; r.dupSeen=true; });
+}
+function linkBill(r){
+  r.bill=null; if(r.dir!=="out") return;
+  const period=r.date.slice(0,7);
+  const b=S.config.bills.find(b=>!b.varies&&+b.amount===+r.amount&&!billPaid(b,period)&&!impRows.some(o=>o!==r&&o.on&&o.bill&&o.bill.id===b.id));
+  if(b){ r.bill={id:b.id,period,name:b.name}; if(!r.catSet&&b.cat in EXP){ r.cat=b.cat; r.why="bill"; } }
+}
+function suggest(r){
+  const g=payeeCat(r.name,r.dir); r.cat=g?g.cat:""; r.why=g?g.why:""; r.catSet=false; linkBill(r);
+}
+async function readShots(files){
+  if(impBusy) return; impBusy=true;
+  const dlg=$("#d-imp"); if(!dlg.open) dlg.showModal();
+  const st=$("#imp-status"); $("#imp-save").disabled=true;
+  try{
+    st.textContent="Loading the screenshot reader…"; await loadImporter();
+    const before={}; impRows.forEach(r=>{ const k=payeeKey(r.name)+"|"+r.amount+"|"+r.date+"|"+r.dir; before[k]=(before[k]||0)+1; });
+    let added=0, skipped=0, failed=0;
+    for(let i=0;i<files.length;i++){
+      const f=files[i]; if(!/^image\//.test(f.type)){ failed++; continue; }
+      const pre=files.length>1?`Screenshot ${i+1} of ${files.length}: `:"";
+      let rows;
+      try{ rows=await MBImport.read(f,m=>st.textContent=pre+m); }catch(e){ failed++; continue; }
+      const seen={};
+      rows.forEach(x=>{ const k=payeeKey(x.name)+"|"+x.amount+"|"+x.date+"|"+x.dir; seen[k]=(seen[k]||0)+1;
+        if(seen[k]<=(before[k]||0)){ skipped++; return; }   // the same row again from an overlapping screenshot
+        const r={id:uid(),name:x.name,amount:x.amount,date:x.date||today(),dir:x.dir,check:!!x.checkAmt||!x.name,on:true};
+        suggest(r); impRows.push(r); added++; });
+      Object.entries(seen).forEach(([k,v])=>before[k]=Math.max(before[k]||0,v));
+    }
+    markDuplicates();
+    const dups=impRows.filter(r=>r.dup).length;
+    st.textContent = added||impRows.length ? `Found ${added} payment${added===1?"":"s"}`+(dups?` · ${dups} already in Money Book (unticked)`:"")+(skipped?` · ${skipped} repeated row${skipped===1?"":"s"} skipped`:"")+(failed?` · couldn't read ${failed} picture${failed===1?"":"s"}`:"")+"."
+      : "Couldn't find any payments in that picture. Use the payment history list in GPay or PhonePe, or add rows by hand.";
+  }catch(e){ st.textContent=(e&&e.message)||"Something went wrong reading the screenshot."; }
+  finally{ impBusy=false; renderImport(); }
+}
+function impCatSelect(r){
+  const pool=r.dir==="in"?INC:EXP;
+  return `<select data-f="cat" aria-label="Category" class="${r.cat?"":"need"}"><option value="" ${r.cat?"":"selected"} disabled>Pick a category…</option>`+
+    Object.keys(pool).map(k=>`<option value="${esc(k)}" ${k===r.cat?"selected":""}>${esc(pool[k])} ${esc(k)}</option>`).join("")+`</select>`;
+}
+function renderImport(){
+  $("#imp-acc").innerHTML=S.config.accounts.length>1?S.config.accounts.map(a=>`<button type="button" class="chip" data-impacc="${esc(a.id)}" aria-pressed="${impAcc===a.id}">${esc(a.name)}</button>`).join(""):"";
+  $("#imp-list").hidden=!impRows.length;
+  $("#imp-list").innerHTML=impRows.map(r=>{
+    const tags=[];
+    if(r.dup) tags.push(`<span class="tag bad">Already in Money Book</span>`);
+    if(r.check) tags.push(`<span class="tag warn">${r.name?"Check the amount":"Check name and amount"}</span>`);
+    if(r.bill) tags.push(`<span class="tag">Pays bill: ${esc(r.bill.name)}</span>`);
+    if(!r.cat&&r.on) tags.push(`<span class="tag warn">New payee: pick a category</span>`);
+    else if(r.why==="remembered") tags.push(`<span class="tag">Remembered</span>`);
+    return `<div class="imp-row ${r.on?"":"off"}" data-imp="${esc(r.id)}">
+      <label class="imp-on"><input type="checkbox" data-f="on" ${r.on?"checked":""} aria-label="Add this one"></label>
+      <div class="imp-l1"><input type="text" data-f="name" maxlength="60" value="${esc(r.name)}" placeholder="Paid to" aria-label="Paid to"><input type="number" data-f="amount" step="0.01" min="0" inputmode="decimal" class="num ${r.check?"chk":""}" value="${r.amount||""}" aria-label="Amount"></div>
+      <div class="imp-l2"><input type="date" data-f="date" value="${esc(r.date)}" max="${today()}" aria-label="Date">${impCatSelect(r)}</div>
+      <div class="imp-tags"><button type="button" class="imp-dir ${r.dir}" data-f="dir" aria-label="Money ${r.dir==="in"?"in":"out"}, tap to switch">${r.dir==="in"?"＋ Money in":"− Money out"}</button>${tags.join("")}</div>
+    </div>`; }).join("");
+  impSaveLabel();
+}
+function impSaveLabel(){
+  const on=impRows.filter(r=>r.on), need=on.filter(r=>!r.cat||!(r.amount>0)).length, btn=$("#imp-save");
+  btn.disabled=!on.length||need>0||impBusy;
+  btn.textContent=impBusy?"Reading…":!on.length?"Tick the payments to add":need?`Pick a category for ${need} more`:`Add ${on.length} entr${on.length===1?"y":"ies"} · ${fmt(on.reduce((s,r)=>s+(r.dir==="out"?r.amount:0),0))} spent`;
+}
+const impRow=el=>{ const row=el.closest("[data-imp]"); return row&&impRows.find(r=>r.id===row.dataset.imp); };
+$("#imp-list").addEventListener("change",e=>{
+  const r=impRow(e.target); if(!r) return; const f=e.target.dataset.f;
+  if(f==="on"){ r.on=e.target.checked; if(r.on&&r.dup) r.dup=false; linkBill(r); renderImport(); return; }
+  if(f==="cat"){ r.cat=e.target.value; r.catSet=true; r.why=""; renderImport(); return; }
+  if(f==="date"){ if(/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) r.date=e.target.value; linkBill(r); renderImport(); return; }
+  if(f==="amount"){ r.amount=Math.round(+e.target.value*100)/100; r.check=false; linkBill(r); renderImport(); return; }
+  if(f==="name"){ r.name=clip(e.target.value.trim(),60); if(!r.catSet){ const was=r.cat; suggest(r); if(!r.cat) r.cat=was; } renderImport(); }
+});
+$("#imp-list").addEventListener("input",e=>{ const r=impRow(e.target); if(r&&e.target.dataset.f==="amount"){ r.amount=Math.round(+e.target.value*100)/100; impSaveLabel(); } });
+$("#imp-list").addEventListener("click",e=>{ const b=e.target.closest('[data-f="dir"]'); if(!b) return; const r=impRow(b);
+  r.dir=r.dir==="in"?"out":"in"; suggest(r); markDuplicates(); renderImport(); });
+$("#imp-acc").addEventListener("click",e=>{ const b=e.target.closest("[data-impacc]"); if(!b) return; impAcc=b.dataset.impacc; lsSet("mb-acc",impAcc); renderImport(); });
+$("#imp-file").addEventListener("change",e=>{ const fs=[...e.target.files].slice(0,10); e.target.value=""; if(fs.length) readShots(fs); else if(!impRows.length&&$("#d-imp").open) $("#d-imp").close(); });
+$("#imp-more").onclick=()=>$("#imp-file").click();
+$("#imp-addrow").onclick=()=>{ impRows.push({id:uid(),name:"",amount:0,date:today(),dir:"out",cat:"",on:true,manual:true}); renderImport();
+  const rows=$("#imp-list").querySelectorAll(".imp-row"); const last=rows[rows.length-1]; last&&last.querySelector('[data-f="name"]').focus(); };
+$("#q-import").onclick=openImport; $("#t-import").onclick=openImport;
+$("#f-imp").onsubmit=e=>{
+  e.preventDefault(); if(impBusy) return;
+  const on=impRows.filter(r=>r.on&&r.cat&&r.amount>0&&r.amount<1e8&&/^\d{4}-\d{2}-\d{2}$/.test(r.date));
+  if(!on.length) return;
+  const made=[], months=new Set(), remember=$("#imp-remember").checked;
+  if(remember) S.config.payees={...(S.config.payees||{})};
+  on.forEach(r=>{
+    const pool=r.dir==="in"?INC:EXP, cat=r.cat in pool?r.cat:"Other";
+    const t={id:uid(),type:r.dir==="in"?"income":"expense",amount:r.amount,cat,date:r.date,acc:impAcc,note:clip(r.name||cat,80)};
+    if(r.bill&&r.dir==="out"){ t.bill=r.bill.id; t.period=r.bill.period; }
+    months.add(putTx(t)); made.push(t);
+    const k=payeeKey(r.name); if(remember&&k&&k.length>=3) S.config.payees[(r.dir==="in"?"in:":"")+k]=cat;
+  });
+  if(remember){ const ks=Object.keys(S.config.payees); if(ks.length>1500) ks.slice(0,ks.length-1500).forEach(k=>delete S.config.payees[k]); persist("config"); }
+  months.forEach(k=>persist(k)); render(); $("#d-imp").close(); impRows=[];
+  const spent=made.filter(t=>t.type==="expense").reduce((s,t)=>s+t.amount,0);
+  toast(`Added ${made.length} entr${made.length===1?"y":"ies"}${spent?` · ${fmt(spent)} spent`:""}`,()=>{ made.forEach(t=>persist(removeTx(t))); render(); toast("Removed"); });
+};
 
 /* ---------- edit buttons & categories ---------- */
 function catOptions(sel,val){

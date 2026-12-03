@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Money Book">
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="app-version" content="14">
+<meta name="app-version" content="15">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>Money Book</title>
@@ -198,6 +198,28 @@ dialog .qbtn{background:var(--paper)}
 .bl small{color:var(--muted);display:block}
 .bl button{background:none;border:0;color:var(--out);font-size:20px;padding:4px 8px}
 .toast button{background:none;border:0;color:var(--gold);font-weight:700;padding:2px 0}
+/* Import from screenshot */
+.imp-row{display:grid;grid-template-columns:auto 1fr;gap:8px 10px;padding:12px;border-top:1px solid var(--line)}
+.imp-row:first-child{border-top:0}
+.imp-row.off>*:not(.imp-on){opacity:.45}
+.imp-row .imp-on{grid-row:span 3;align-self:start;margin-top:8px}
+.imp-row .imp-on input{width:20px;height:20px}
+.imp-row input[type=text],.imp-row input[type=number],.imp-row input[type=date],.imp-row select{width:100%;min-width:0}
+.imp-l1{display:grid;grid-template-columns:1fr 112px;gap:8px}
+.imp-l2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.imp-tags{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.imp-tags .tag{margin-left:0}
+.tag.warn{background:var(--gold-soft);color:var(--gold)}
+.tag.bad{background:color-mix(in srgb,var(--out) 15%,transparent);color:var(--out)}
+.imp-row input.chk{border-color:var(--gold);box-shadow:0 0 0 2px var(--gold-soft)}
+.imp-row select.need{border-color:var(--out);color:var(--out);font-weight:700}
+.imp-dir{background:none;border:1px solid var(--line);border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700}
+.imp-dir.in{color:var(--in);border-color:var(--in)} .imp-dir.out{color:var(--out);border-color:var(--out)}
+#imp-status{font-weight:600;color:var(--ink)}
+.imp-row input,.imp-row select{padding:8px 10px;font-size:15px;min-height:40px}
+.imp-row{gap:6px 10px}
+.imp-acts{display:flex;gap:14px;flex-wrap:wrap}
+
 /* Challenges */
 .chs{display:flex;flex-direction:column;gap:14px}
 .ch{background:var(--sheet);border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:12px}
@@ -324,6 +346,7 @@ dialog .qbtn{background:var(--paper)}
       <div><small>Left over</small><b id="t-net">₹0</b></div>
     </div>
     <div class="filters" id="filters"></div>
+    <button type="button" class="link" id="t-import" style="margin:0 0 8px;padding-left:0">📷 Add from a payment screenshot</button>
     <div class="list" id="txlist"></div>
   </section>
 
@@ -479,11 +502,24 @@ dialog .qbtn{background:var(--paper)}
     <div class="pick" id="q-day" role="group" aria-label="Day"></div>
     <div class="pick" id="q-acc" role="group" aria-label="Paid from"></div>
     <button class="btn big" id="q-save">Save</button>
+    <button type="button" class="btn ghost" id="q-import">📷 Add from GPay / PhonePe screenshot</button>
   </div>
   <p class="hint" style="margin:4px 0 -4px">Or tap a shortcut to fill it in</p>
   <div class="qbtns" id="q-btns"></div>
   <div class="dlg-acts"><button type="button" class="link" id="q-more">Received or moved money</button><span class="spacer"></span><button type="button" class="btn ghost" data-close>Close</button></div>
 </form></dialog>
+
+<dialog id="d-imp"><form class="dlg" id="f-imp">
+  <div class="qhead"><h3>From screenshot</h3><button type="button" class="link" data-close>Cancel</button></div>
+  <p class="hint" id="imp-status" aria-live="polite"></p>
+  <p class="hint" id="imp-help">Read on this phone. The picture never leaves it. Use the payment history list in GPay or PhonePe. New payees need a category once, then they're remembered.</p>
+  <div class="pick" id="imp-acc" role="group" aria-label="Paid from"></div>
+  <div class="list" id="imp-list"></div>
+  <div class="imp-acts"><button type="button" class="link" id="imp-more">＋ Another screenshot</button><button type="button" class="link" id="imp-addrow">＋ Add a row it missed</button></div>
+  <label class="check"><input type="checkbox" id="imp-remember" checked> Remember categories for these payees</label>
+  <button class="btn big" id="imp-save" disabled>Add entries</button>
+</form></dialog>
+<input type="file" id="imp-file" accept="image/*" multiple hidden>
 
 <dialog id="d-btns"><form class="dlg" id="f-btns">
   <h3>Quick buttons</h3>
@@ -566,7 +602,7 @@ dialog .qbtn{background:var(--paper)}
 
 <div class="toast" id="toast" role="status"></div>
 
-<script src="vendor/supabase.js?v=14"></script>
-<script src="app.js?v=14"></script>
+<script src="vendor/supabase.js?v=15"></script>
+<script src="app.js?v=15"></script>
 </body>
 </html>
