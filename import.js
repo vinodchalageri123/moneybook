@@ -39,19 +39,19 @@ function parseDate(text,ref){
     const y=(toks[i+1]&&/^\d{4}$/.test(toks[i+1]))?toks[i+1]:(toks[i+2]&&/^\d{4}$/.test(toks[i+2]))?toks[i+2]:null; if(y) yr=+y;
     if(!day||day>31) continue;
     let d=new Date(yr||ref.getFullYear(),m,day);
-    if(!yr&&d>ref) d=new Date(ref.getFullYear()-1,m,day);
+    if(!yr&&d-ref>3*864e5) d=new Date(ref.getFullYear()-1,m,day);
     return iso(d);
   }
   const n=t.match(/\b(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})\b/);
   if(n){ const y=+n[3]<100?2000+(+n[3]):+n[3]; const d=new Date(y,+n[2]-1,+n[1]); if(!isNaN(d)) return iso(d); }
   return null;
 }
-const isDateish=s=>/\b(today|yesterday)\b/i.test(s)||/\d{1,2}:\d{2}/.test(s)||(/\d/.test(s)&&s.split(/\s+/).some(w=>monthOf(w)>=0&&/^[A-Za-z]/.test(w)));
+const isDateish=s=>(s=s.replace(/(\d)([A-Za-z])/g,"$1 $2").replace(/([A-Za-z])(\d)/g,"$1 $2"),/\b(today|yesterday)\b/i.test(s))||/\d{1,2}:\d{2}/.test(s)||(/\d/.test(s)&&s.split(/\s+/).some(w=>monthOf(w)>=0&&/^[A-Za-z]/.test(w)));
 function cleanName(words){
   let w=words.map(x=>x.text.trim()).filter(Boolean);
   while(w.length&&!/[A-Za-z]{2,}/.test(w[0])) w.shift();             // avatar letters / icons read as junk
   w=w.filter(x=>!LABEL.test(x.replace(/[^A-Za-z\/]/g,"")));
-  const s=w.join(" ").replace(/[^A-Za-z0-9&@.'\- ]/g," ").replace(/\s+/g," ").replace(/\.{2,}$|…$/,"").trim();
+  const s=w.join(" ").replace(/[^A-Za-z0-9&@.'\/\- ]/g," ").replace(/\s+/g," ").replace(/\.{2,}$|…$/,"").trim();
   return /[A-Za-z]{2,}/.test(s)?s.slice(0,60):"";
 }
 
@@ -110,18 +110,15 @@ function amountRuns(src,bb,lhRef){
   const body=runs.slice(i); if(body.length<2) return null;
   return {x0,y0,H,sign,green:gl>12,body,ends:body.slice(0,4).map(r=>r.b-body[0].a)};
 }
-// The ₹ looks the same in every row of one screenshot, so the place where it ends is the gap that
-// shows up at the same distance from the left in most rows.
-function rupeeWidth(list){
-  const H=list.map(r=>r.H).sort((a,b)=>a-b)[list.length>>1]||1;
-  const votes=new Map();
-  list.forEach(r=>{ const seen=new Set(); r.ends.forEach(e=>{ for(let k=e-2;k<=e+2;k++){ if(!seen.has(k)){ seen.add(k); votes.set(k,(votes.get(k)||0)+(k===e?1.01:1)); } } }); });
-  let best=null,bv=0; votes.forEach((v,k)=>{ if(k>=0.3*H&&k<=1.1*H&&(v>bv||(v===bv&&k<best))){ bv=v; best=k; } });
-  return list.length>=2&&bv>=Math.min(list.length,3)*0.6?best:null;
+// The ₹ is the first glyph and is about the same width (relative to the text height) in every row of one
+// screenshot. Take its width from the rows, as a share of the text height, and cut there in each row.
+function rupeeRatio(list){
+  const rs=list.map(r=>{ const k=r.body.findIndex(x=>x.b-r.body[0].a>=0.38*r.H); return k>=0&&k<r.body.length-1?(r.body[k].b-r.body[0].a)/r.H:null; }).filter(v=>v!=null).sort((a,b)=>a-b);
+  return rs.length?rs[rs.length>>1]:null;
 }
 function amountCanvas(src,r,cut,s){
   let j;
-  if(cut!=null){ j=r.body.findIndex(x=>x.a-r.body[0].a>cut+1); }
+  if(cut!=null){ const t=cut*r.H; let k=0,bd=1e9; r.body.forEach((x,i)=>{ const d=Math.abs(x.b-r.body[0].a-t); if(d<bd&&i<r.body.length-1){ bd=d; k=i; } }); j=k+1; }
   else { j=1; while(j<r.body.length-1&&r.body[j-1].b-r.body[0].a<0.38*r.H) j++; }  // a ₹ split in two pieces
   if(j<1||j>=r.body.length) return null;
   const keep=r.body.slice(j), a=keep[0].a, b=keep[keep.length-1].b;
@@ -170,7 +167,7 @@ async function read(file,progress,refDate){
   const src=await toCanvas(file); const W=src.c.width, H=src.c.height;
   const w=await getWorker(progress);
   progress&&progress("Reading the screenshot…");
-  await w.setParameters({tessedit_pageseg_mode:"3",tessedit_char_whitelist:""});
+  await w.setParameters({tessedit_pageseg_mode:"11",tessedit_char_whitelist:""});
   const {data}=await w.recognize(src.c,{},{blocks:true,text:false});
   const lines=lineWords(data).map(ws=>({ws,y0:Math.min(...ws.map(x=>x.bbox.y0)),y1:Math.max(...ws.map(x=>x.bbox.y1))}));
   // where names start: the left edge most text lines share
@@ -196,11 +193,11 @@ async function read(file,progress,refDate){
   const hs=anchors.map(a=>a.bb.y1-a.bb.y0).sort((a,b)=>a-b), lhRef=hs[hs.length>>1]||0;
   anchors.forEach(a=>a.runs=amountRuns(src,a.bb,lhRef));
   const Hs=anchors.filter(a=>a.runs).map(a=>a.runs.H).sort((a,b)=>a-b), Hmed=Hs[Hs.length>>1]||0;
-  anchors.forEach(a=>{ if(a.runs&&a.runs.H<0.7*Hmed) a.runs=null; });   // specks, not amounts
+  anchors.forEach(a=>{ if(a.runs&&(a.runs.H<0.7*Hmed||a.runs.H>1.25*Hmed)) a.runs=null; });   // specks, pictures and big month totals, not payments
   const withRuns=[];
   anchors.filter(a=>a.runs).forEach(a=>{ const r=a.runs, s0=r.x0+r.body[0].a, s1=r.x0+r.body[r.body.length-1].b, yc=r.y0+(r.body[0].top+r.body[0].bot)/2;
     a.span=[s0,s1,yc]; if(!withRuns.some(b=>Math.abs(b.span[2]-yc)<r.H*0.6&&b.span[0]<s1&&s0<b.span[1])) withRuns.push(a); });
-  const cut=rupeeWidth(withRuns.map(a=>a.runs));
+  const cut=rupeeRatio(withRuns.map(a=>a.runs));
   const clean=t=>{ t=(t||"").replace(/\s/g,"").replace(/,/g,""); t=t.replace(/\.(?=.*\.)/g,""); return /^\d{1,7}(\.\d{1,2})?$/.test(t)?t:null; };
   // First read all amounts together as one column (with the ₹ signs blanked out): the reader does
   // best with more text around. Then re-read any row whose digit count doesn't match what we see.
@@ -275,13 +272,16 @@ async function read(file,progress,refDate){
     const band=lines.filter(l=>(l.y0+l.y1)/2>=top&&(l.y0+l.y1)/2<bot);
     const all=band.map(l=>l.ws.map(x=>x.text).join(" ")).join(" \n ");
     if(STATUS_BAD.test(all)) return;
-    let name="", date=null;
+    let name="", date=null, monthHead=false;
     for(const l of band){
       const left=l.ws.filter(x=>x.bbox.x0>=nameX-W*0.04&&x.bbox.x1<=W*0.8&&x.bbox.x0<W*0.58);
       const txt=left.map(x=>x.text).join(" ");
+      if(/^\W*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\W*(\d{4})?\W*$/i.test(txt.trim())&&!/\d{1,2}\s/.test(txt)) { monthHead=true; continue; }
       if(!date&&isDateish(txt)){ date=parseDate(txt,ref); if(date) continue; }
-      if(!name){ const n=cleanName(left); if(n&&!isDateish(n)) name=n; }
+      if(date) continue;
+      const n=cleanName(left); if(n&&!isDateish(n)) name=name?(name+" "+n).slice(0,60):n;   // long names wrap onto a second line
     }
+    if(monthHead&&!name) return;                    // "December ₹5,253.92": the month's total, not a payment
     const income=f.sign>0||f.green||IN_WORDS.test(all);
     if(date) lastDate=date;
     rows.push({name:name||"",amount:f.amount,date:date||lastDate||null,dir:income?"in":"out",checkAmt:f.checkAmt});
