@@ -1,6 +1,6 @@
 "use strict";
 // If the page and this script come from different releases (stale cache), reload once to get a matching pair.
-const APP_VERSION="16";
+const APP_VERSION="17";
 (()=>{ const m=document.querySelector('meta[name="app-version"]'); const want=m&&m.content;
   if(want&&want!==APP_VERSION){ let tried=null; try{ tried=sessionStorage.getItem("mb-vfix"); sessionStorage.setItem("mb-vfix",want); }catch(e){}
     if(tried!==want){ location.reload(); } } })();
@@ -223,26 +223,41 @@ function goalMonthly(g){
   return Math.max(0,Math.ceil((left+thisMonth)/months)-thisMonth);
 }
 const billPaid = (b,period) => allTx().find(t=>t.bill===b.id&&t.period===period);
+const mAdd=(ym,n)=>{ const [y,m]=ym.split("-").map(Number), d=new Date(y,m-1+n,1); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0"); };
+const mDiff=(a,b)=>{ const [ya,ma]=a.split("-").map(Number), [yb,mb]=b.split("-").map(Number); return (yb-ya)*12+(mb-ma); };
+const mLabel=ym=>new Date(ym+"-01T00:00:00").toLocaleDateString("en-IN",{month:"short",year:"numeric"});
+const isYM=v=>/^\d{4}-(0[1-9]|1[0-2])$/.test(v||"");
+// Is the bill due in this month? (every N months from its first month, until its last month)
+function billDueIn(b,ym){
+  const every=Math.max(1,+b.every||1);
+  if(isYM(b.from)&&mDiff(b.from,ym)<0) return false;
+  if(isYM(b.until)&&mDiff(ym,b.until)<0) return false;
+  return every===1||!isYM(b.from)||mDiff(b.from,ym)%every===0;
+}
 function nextDue(b){
   const now=new Date(); now.setHours(0,0,0,0);
-  for(let i=0;i<3;i++){
+  for(let i=0;i<25;i++){
     const d=new Date(now.getFullYear(),now.getMonth()+i,Math.min(28,b.day||1));
     const period=iso(d).slice(0,7);
-    if(billPaid(b,period)) continue;
+    if(!billDueIn(b,period)||billPaid(b,period)) continue;
+    // an unpaid month from before this one is still owed; otherwise this is the next one
     return {date:d,period};
   }
-  const d=new Date(now.getFullYear(),now.getMonth()+3,b.day||1); return {date:d,period:iso(d).slice(0,7)};
+  return null;   // ended
 }
 const planBought = p => allTx().find(t=>t.plan===p.id);
 const planBack = p => allTx().find(t=>t.reimb===p.id);
+const backAmt = p => +p.back>0?+p.back:+p.amount;
 function planSummary(){
   const bal=balances(); const cash=Object.values(bal).reduce((a,b)=>a+b,0);
   const horizon=new Date(); if(horizon.getDate()>=28) horizon.setMonth(horizon.getMonth()+2,0); else horizon.setMonth(horizon.getMonth()+1,0); horizon.setHours(23,59,59,999);
-  const bills=(S.config.bills||[]).map(b=>({b,...nextDue(b)})).filter(x=>x.date<=horizon);
+  const bills=(S.config.bills||[]).map(b=>({b,...(nextDue(b)||{date:null})})).filter(x=>x.date&&x.date<=horizon);
   const billsTotal=bills.reduce((s,x)=>s+x.b.amount,0);
-  const open=(S.config.plans||[]).filter(p=>!planBought(p));
+  const hm=iso(horizon).slice(0,7);
+  const open=(S.config.plans||[]).filter(p=>!planBought(p)&&!(isYM(p.month)&&mDiff(hm,p.month)>0));
+  const later=(S.config.plans||[]).filter(p=>!planBought(p)&&isYM(p.month)&&mDiff(hm,p.month)>0);
   const openTotal=open.reduce((s,p)=>s+p.amount,0);
-  const back=(S.config.plans||[]).filter(p=>p.reimb&&!planBack(p)).reduce((s,p)=>s+p.amount,0);
+  const back=(S.config.plans||[]).filter(p=>p.reimb&&!planBack(p)&&!(isYM(p.month)&&mDiff(hm,p.month)>0&&!planBought(p))).reduce((s,p)=>s+backAmt(p),0);
   const goalsNeed=S.config.goals.reduce((s,g)=>s+goalMonthly(g),0);
   // Challenge days still to save before the next salary (today included if not ticked yet)
   let chNeed=0;
@@ -250,7 +265,7 @@ function planSummary(){
     const endN=Math.min(h.days,Math.floor((horizon-new Date(h.startDate+"T00:00:00"))/86400000)+1);
     for(let n=tn;n<=endN;n++) if(!done[n]) chNeed+=chAmt(h,n); });
   chNeed=Math.round(chNeed*100)/100;
-  return {cash,bills,billsTotal,open,openTotal,back,goalsNeed,chNeed,left:cash-billsTotal-openTotal-goalsNeed-chNeed};
+  return {cash,bills,billsTotal,open,later,openTotal,back,goalsNeed,chNeed,left:cash-billsTotal-openTotal-goalsNeed-chNeed};
 }
 const dshort = d => d.toLocaleDateString("en-IN",{day:"numeric",month:"short"});
 const ordinal = n => n+(n%10===1&&n!==11?"st":n%10===2&&n!==12?"nd":n%10===3&&n!==13?"rd":"th");
@@ -312,25 +327,37 @@ function renderPlan(){
       <div><span>In your accounts now</span><span>${fmt(p.cash)}</span></div>
       <div><span>Bills due before next salary (${p.bills.length})</span><span class="out">${fmt(-p.billsTotal)}</span></div>
       <div><span>Planned purchases (${p.open.length})</span><span class="out">${fmt(-p.openTotal)}</span></div>
+      ${p.later.length?`<div><span>Planned for later months (${p.later.length}, not counted)</span><span>${fmt(p.later.reduce((s,x)=>s+x.amount,0))}</span></div>`:""}
       <div><span>Goal savings this month</span><span class="gold">${fmt(-p.goalsNeed)}</span></div>
       ${p.chNeed?`<div><span>Challenge days left this month</span><span class="gold">${fmt(-p.chNeed)}</span></div>`:""}
       <div class="tot"><span>Free to use</span><span>${fmt(p.left)}</span></div>
       ${p.back?`<div><span>Money coming back later</span><span class="in">+${fmt(p.back)}</span></div>`:""}
     </div>`;
-  const bills=(S.config.bills||[]).map(b=>({b,...nextDue(b)})).sort((a,c)=>a.date-c.date);
-  $("#bills").innerHTML = bills.length ? bills.map(({b,date,period})=>`<div class="item">
+  const bills=(S.config.bills||[]).map(b=>({b,...(nextDue(b)||{date:null,period:null})})).sort((a,c)=>(a.date?a.date.getTime():9e15)-(c.date?c.date.getTime():9e15));
+  const every=b=>{ const n=Math.max(1,+b.every||1); return n===1?"every month":n===12?"every year":`every ${n} months`; };
+  $("#bills").innerHTML = bills.length ? bills.map(({b,date,period})=>{
+      const when=!date?`Ended${isYM(b.until)?` after ${mLabel(b.until)}`:""}`
+        : b.flex?`Any day · ${every(b)} · ${date.toLocaleDateString("en-IN",{month:"long"})}`
+        : `${ordinal(b.day)}, ${every(b)} · ${date<new Date(new Date().toDateString())?`<b class="out">overdue since ${dshort(date)}</b>`:`next ${dshort(date)}`}`;
+      const end=date&&isYM(b.until)?` · last ${mLabel(b.until)}`:"";
+      return `<div class="item${date?"":" done"}">
       <span class="ic">${esc(EXP[b.cat]||"•")}</span>
-      <button class="main" data-bill="${esc(b.id)}"><span class="t">${esc(b.name)}${b.varies?'<span class="tag est">varies</span>':""}</span><span class="s">${b.flex?`Any day in the month · ${date.toLocaleDateString("en-IN",{month:"long"})}`:`${ordinal(b.day)} of every month · ${date<new Date(new Date().toDateString())?`<b class="out">overdue since ${dshort(date)}</b>`:`next ${dshort(date)}`}`}</span></button>
-      <span class="side"><span class="num" style="font-weight:700">${b.varies?"≈":""}${fmt(b.amount)}</span><button class="btn ghost sm" data-paybill="${esc(b.id)}" data-period="${period}">Mark paid</button></span></div>`).join("")
+      <button class="main" data-bill="${esc(b.id)}"><span class="t">${esc(b.name)}${b.varies?'<span class="tag est">varies</span>':""}</span><span class="s">${when}${end}</span></button>
+      <span class="side"><span class="num" style="font-weight:700">${b.varies?"≈":""}${fmt(b.amount)}</span>${date?`<button class="btn ghost sm" data-paybill="${esc(b.id)}" data-period="${period}">Mark paid</button>`:""}</span></div>`;}).join("")
     : `<div class="empty">Add things you pay every month, like rent or an EMI.</div>`;
-  const plans=(S.config.plans||[]).slice().sort((a,c)=>(!!planBought(a)-!!planBought(c)));
+  const cm=mkey(today()), rank=p=>planBought(p)?(p.reimb&&!planBack(p)?1:3):(isYM(p.month)&&mDiff(cm,p.month)>0?2:0);
+  const plans=(S.config.plans||[]).slice().sort((a,c)=>rank(a)-rank(c)||String(a.month||"").localeCompare(String(c.month||"")));
   $("#plans").innerHTML = plans.length ? plans.map(p=>{
       const bought=planBought(p), back=planBack(p);
       let action = !bought ? `<button class="btn ghost sm" data-buy="${esc(p.id)}">Mark bought</button>`
         : p.reimb && !back ? `<button class="btn ghost sm" data-back="${esc(p.id)}">Got money back</button>` : `<span class="s">${back?"Reimbursed":"Bought"}</span>`;
+      const sub=[esc(p.cat)];
+      if(!bought&&isYM(p.month)) sub.push(mDiff(cm,p.month)>0?`planned for ${mLabel(p.month)}`:`for ${mLabel(p.month)}`);
+      if(bought) sub.push(`paid ${fmt(bought.amount)} on ${dshort(new Date(bought.date+"T00:00:00"))}`);
+      if(p.reimb) sub.push(back?`got back ${fmt(back.amount)}`:`${fmt(backAmt(p))} coming back`);
       return `<div class="item${bought&&(!p.reimb||back)?" done":""}"><span class="ic">${esc(EXP[p.cat]||"•")}</span>
-      <button class="main" data-plan="${esc(p.id)}"><span class="t">${esc(p.name)}${p.est?'<span class="tag est">estimate</span>':""}${p.reimb?'<span class="tag">reimbursable</span>':""}</span><span class="s">${esc(p.cat)}</span></button>
-      <span class="side"><span class="num" style="font-weight:700">${p.est?"≈":""}${fmt(bought?bought.amount:p.amount)}</span>${action}</span></div>`;}).join("")
+      <button class="main" data-plan="${esc(p.id)}"><span class="t">${esc(p.name)}${p.est&&!bought?'<span class="tag est">estimate</span>':""}${p.reimb?'<span class="tag">reimbursable</span>':""}</span><span class="s">${sub.join(" · ")}</span></button>
+      <span class="side"><span class="num" style="font-weight:700">${p.est&&!bought?"≈":""}${fmt(bought?bought.amount:p.amount)}</span>${action}</span></div>`;}).join("")
     : `<div class="empty">List things you need to buy soon so they're counted before you spend.</div>`;
 }
 function emptyStart(){
@@ -483,12 +510,16 @@ function openBill(b){
   if(!S.config.accounts.length){ toast("Add an account first"); location.hash="accounts"; openAcct(); return; }
   editBill=b||null; $("#bill-title").textContent=b?"Edit bill":"Add monthly bill"; $("#b-del").hidden=!b;
   $("#b-name").value=b?b.name:""; $("#b-amt").value=b?b.amount:""; $("#b-day").value=b?b.day:1; $("#b-var").checked=!!(b&&b.varies); $("#b-flex").checked=!!(b&&b.flex);
+  $("#b-every").value=String(b&&+b.every>1?+b.every:1); $("#b-from").value=b&&isYM(b.from)?b.from:mkey(today()); $("#b-until").value=b&&isYM(b.until)?b.until:"";
   opts("#b-cat",EXP,b?b.cat:"Bills"); accOpts("#b-acc",b?b.acc:S.config.accounts[0].id);
   $("#d-bill").showModal();
 }
 $("#f-bill").onsubmit=()=>{
   const b={id:editBill?editBill.id:uid(),name:$("#b-name").value.trim(),amount:+$("#b-amt").value,day:Math.min(28,Math.max(1,+$("#b-day").value||1)),cat:$("#b-cat").value,acc:$("#b-acc").value,varies:$("#b-var").checked,flex:$("#b-flex").checked};
-  if(editBill) Object.assign(S.config.bills.find(x=>x.id===b.id),b); else S.config.bills.push(b);
+  const ev=Math.min(12,Math.max(1,+$("#b-every").value||1)); if(ev>1) b.every=ev;
+  if(isYM($("#b-from").value)&&(ev>1||(editBill&&isYM(editBill.from)))) b.from=$("#b-from").value;
+  if(isYM($("#b-until").value)) b.until=$("#b-until").value;
+  if(editBill){ const i=S.config.bills.findIndex(x=>x.id===b.id); S.config.bills[i]=b; } else S.config.bills.push(b);
   persist("config"); render(); toast(editBill?"Bill updated":"Bill added");
 };
 $("#b-del").onclick=()=>{ if(!confirm("Delete this bill? Past payments stay in your transactions."))return;
@@ -496,17 +527,27 @@ $("#b-del").onclick=()=>{ if(!confirm("Delete this bill? Past payments stay in y
 function openPlan(p){
   editPlan=p||null; $("#plan-title").textContent=p?"Edit planned purchase":"Add planned purchase"; $("#p-del").hidden=!p;
   $("#p-name").value=p?p.name:""; $("#p-amt").value=p?p.amount:""; $("#p-est").checked=!!(p&&p.est); $("#p-reimb").checked=!!(p&&p.reimb);
+  $("#p-month").value=p&&isYM(p.month)?p.month:mkey(today()); $("#p-back").value=p&&+p.back>0?p.back:""; $("#p-backrow").hidden=!$("#p-reimb").checked;
+  const bought=p&&planBought(p), back=p&&planBack(p);
+  $("#p-paid").hidden=!bought&&!back;
+  $("#p-paid").innerHTML=(bought?`Paid ${fmt(bought.amount)} on ${dshort(new Date(bought.date+"T00:00:00"))} · <button type="button" class="link" data-edittx="${esc(bought.id)}">Edit payment</button>`:"")+
+    (back?`<br>Got back ${fmt(back.amount)} on ${dshort(new Date(back.date+"T00:00:00"))} · <button type="button" class="link" data-edittx="${esc(back.id)}">Edit</button>`:"");
   opts("#p-cat",EXP,p?p.cat:"Shopping"); $("#d-plan").showModal();
 }
 $("#f-plan").onsubmit=()=>{
   const p={id:editPlan?editPlan.id:uid(),name:$("#p-name").value.trim(),amount:+$("#p-amt").value,cat:$("#p-cat").value,est:$("#p-est").checked,reimb:$("#p-reimb").checked};
-  if(editPlan) Object.assign(S.config.plans.find(x=>x.id===p.id),p); else S.config.plans.push(p);
+  if(isYM($("#p-month").value)) p.month=$("#p-month").value;
+  if(p.reimb&&+$("#p-back").value>0) p.back=Math.round(+$("#p-back").value*100)/100;
+  if(editPlan){ const i=S.config.plans.findIndex(x=>x.id===p.id); S.config.plans[i]=p; } else S.config.plans.push(p);
   persist("config"); render(); toast(editPlan?"Item updated":"Item added");
 };
 $("#p-del").onclick=()=>{ if(!confirm("Remove this item from your plan?"))return;
   S.config.plans=S.config.plans.filter(p=>p.id!==editPlan.id); persist("config"); $("#d-plan").close(); render(); toast("Item removed"); };
 $("#new-bill").onclick=()=>openBill();
 $("#new-plan").onclick=()=>openPlan();
+$("#p-reimb").onchange=()=>{ $("#p-backrow").hidden=!$("#p-reimb").checked; };
+$("#p-next").onclick=()=>{ const v=isYM($("#p-month").value)?$("#p-month").value:mkey(today()); $("#p-month").value=mAdd(v,1); };
+$("#p-paid").addEventListener("click",e=>{ const b=e.target.closest("[data-edittx]"); if(!b) return; const t=allTx().find(x=>x.id===b.dataset.edittx); if(!t) return; $("#d-plan").close(); openTx(t); });
 
 /* ---------- quick buttons ---------- */
 // Suggested from your spending: Nov 2026 entries (tea, water can, breakfast, petrol, Porter, groceries, DTH, movie, games, salon, gifts…)
@@ -832,7 +873,7 @@ document.addEventListener("click",e=>{
     openTx(null,{type:"expense",amount:b.amount,cat:b.cat,acc:b.acc,note:b.name,date:due<today()?due:today(),link:{bill:b.id,period:d.period}}); return; }
   if(d.plan){ openPlan(S.config.plans.find(p=>p.id===d.plan)); return; }
   if(d.buy){ const p=S.config.plans.find(x=>x.id===d.buy); openTx(null,{type:"expense",amount:p.amount,cat:p.cat,note:p.name,link:{plan:p.id}}); return; }
-  if(d.back){ const p=S.config.plans.find(x=>x.id===d.back); openTx(null,{type:"income",amount:planBought(p)?planBought(p).amount:p.amount,cat:"Reimbursement",note:p.name,link:{reimb:p.id}}); return; }
+  if(d.back){ const p=S.config.plans.find(x=>x.id===d.back); openTx(null,{type:"income",amount:backAmt(p),cat:"Reimbursement",note:p.name,link:{reimb:p.id}}); return; }
   if(el.dataset.go){ location.hash=el.dataset.go; if(el.dataset.go==="accounts"&&!S.config.accounts.length) openAcct(); if(el.dataset.go==="goals"&&!S.config.goals.length&&el.textContent.includes("Create")) openGoal(); }
   else if(el.dataset.tx){ openTx((S.months[el.dataset.m]||[]).find(t=>t.id===el.dataset.tx)); }
   else if(el.dataset.f){ filter=el.dataset.f; render(); }

@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Money Book">
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="app-version" content="16">
+<meta name="app-version" content="17">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>Money Book</title>
@@ -470,6 +470,11 @@ dialog .qbtn{background:var(--paper)}
   </div>
   <label class="check"><input type="checkbox" id="b-var"> Amount varies month to month</label>
   <label class="check"><input type="checkbox" id="b-flex"> No fixed date (any day in the month)</label>
+  <div class="row2">
+    <label>Repeats<select id="b-every"><option value="1">Every month</option><option value="2">Every 2 months</option><option value="3">Every 3 months</option><option value="6">Every 6 months</option><option value="12">Every year</option></select></label>
+    <label>Starting from<input id="b-from" type="month"></label>
+  </div>
+  <label>Last month (leave empty if it keeps going)<input id="b-until" type="month"></label>
   <div class="dlg-acts">
     <button type="button" class="btn danger sm" id="b-del" hidden>Delete</button><span class="spacer"></span>
     <button type="button" class="btn ghost" data-close>Cancel</button><button class="btn">Save bill</button>
@@ -483,8 +488,14 @@ dialog .qbtn{background:var(--paper)}
     <label>Amount (₹)<input step="0.01" inputmode="decimal" id="p-amt" type="number" min="1" required></label>
     <label>Category<select id="p-cat"></select></label>
   </div>
+  <div class="row2">
+    <label>Which month<input id="p-month" type="month"></label>
+    <label>&nbsp;<button type="button" class="btn ghost" id="p-next">Move to next month</button></label>
+  </div>
   <label class="check"><input type="checkbox" id="p-est"> This is an estimate</label>
   <label class="check"><input type="checkbox" id="p-reimb"> I'll get this money back (reimbursement)</label>
+  <label id="p-backrow" hidden>Amount coming back (₹), if different<input step="0.01" inputmode="decimal" id="p-back" type="number" min="1" placeholder="Same as amount"></label>
+  <p class="hint" id="p-paid" hidden></p>
   <div class="dlg-acts">
     <button type="button" class="btn danger sm" id="p-del" hidden>Delete</button><span class="spacer"></span>
     <button type="button" class="btn ghost" data-close>Cancel</button><button class="btn">Save item</button>
@@ -602,7 +613,7 @@ dialog .qbtn{background:var(--paper)}
 
 <div class="toast" id="toast" role="status"></div>
 
-<script src="vendor/supabase.js?v=16"></script>
-<script src="app.js?v=16"></script>
+<script src="vendor/supabase.js?v=17"></script>
+<script src="app.js?v=17"></script>
 </body>
 </html>
