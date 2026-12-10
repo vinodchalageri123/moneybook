@@ -1,6 +1,6 @@
 "use strict";
 // If the page and this script come from different releases (stale cache), reload once to get a matching pair.
-const APP_VERSION="19";
+const APP_VERSION="20";
 (()=>{ const m=document.querySelector('meta[name="app-version"]'); const want=m&&m.content;
   if(want&&want!==APP_VERSION){ let tried=null; try{ tried=sessionStorage.getItem("mb-vfix"); sessionStorage.setItem("mb-vfix",want); }catch(e){}
     if(tried!==want){ location.reload(); } } })();
@@ -1067,7 +1067,7 @@ function openWd(id){
   const h=chList().find(x=>x.id===id); if(!h) return; const st=chStats(h);
   if(!(st.pot>0)){ toast("Nothing in this challenge to move yet"); return; }
   wdCh=h; $("#wd-title").textContent=`Move ${h.name} money`;
-  $("#wd-amt").value=st.pot; $("#wd-amt").max=st.pot; $("#wd-date").value=today();
+  $("#wd-amt").value=h.cashAt>0&&st.pot>=h.cashAt?Math.floor(st.pot/h.cashAt)*h.cashAt:st.pot;   // take whole ₹500s; the rest keeps counting $("#wd-amt").max=st.pot; $("#wd-date").value=today();
   const cash=S.config.accounts.find(a=>a.apart)||S.config.accounts.find(a=>a.type==="Cash"); accOpts("#wd-acc",cash?cash.id:S.config.accounts[0].id);
   $("#wd-hint").textContent=`Up to ${fmt(st.pot)} is in this challenge. Your days and streak stay exactly as they are.`;
   $("#d-wd").showModal();
