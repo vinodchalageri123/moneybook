@@ -1,6 +1,6 @@
 "use strict";
 // If the page and this script come from different releases (stale cache), reload once to get a matching pair.
-const APP_VERSION="18";
+const APP_VERSION="19";
 (()=>{ const m=document.querySelector('meta[name="app-version"]'); const want=m&&m.content;
   if(want&&want!==APP_VERSION){ let tried=null; try{ tried=sessionStorage.getItem("mb-vfix"); sessionStorage.setItem("mb-vfix",want); }catch(e){}
     if(tried!==want){ location.reload(); } } })();
@@ -249,7 +249,7 @@ const planBought = p => allTx().find(t=>t.plan===p.id);
 const planBack = p => allTx().find(t=>t.reimb===p.id);
 const backAmt = p => +p.back>0?+p.back:+p.amount;
 function planSummary(){
-  const bal=balances(); const cash=Object.values(bal).reduce((a,b)=>a+b,0);
+  const bal=balances(); const cash=S.config.accounts.filter(a=>!a.apart).reduce((s,a)=>s+(bal[a.id]||0),0);
   const horizon=new Date(); if(horizon.getDate()>=28) horizon.setMonth(horizon.getMonth()+2,0); else horizon.setMonth(horizon.getMonth()+1,0); horizon.setHours(23,59,59,999);
   const bills=(S.config.bills||[]).map(b=>({b,...(nextDue(b)||{date:null})})).filter(x=>x.date&&x.date<=horizon);
   const billsTotal=bills.reduce((s,x)=>s+x.b.amount,0);
@@ -276,8 +276,8 @@ const goalName = id => (S.config.goals.find(g=>g.id===id)||chList().find(h=>h.id
 function render(){
   const bal=balances();
   const goalsTotal=S.config.goals.reduce((s,g)=>s+goalSaved(g),0);
-  const chTotal=chList().reduce((s,h)=>s+chSaved(h),0);
-  $("#worth").textContent=fmt(Object.values(bal).reduce((a,b)=>a+b,0)+goalsTotal+chTotal);
+  // the total is your own accounts only; savings kept aside (like challenge cash) are shown on their own
+  $("#worth").textContent=fmt(S.config.accounts.filter(a=>!a.apart).reduce((s,a)=>s+(bal[a.id]||0),0)+goalsTotal);
   const cur=mkey(today()), ms=monthStats(cur);
   $("#m-label").textContent=new Date().toLocaleDateString("en-IN",{month:"long"})+" in";
   $("#m-in").textContent=fmt(ms.inn); $("#m-out").textContent=fmt(ms.out); $("#m-save").textContent=fmt(ms.save);
@@ -314,7 +314,7 @@ function render(){
   $("#txlist").innerHTML = html || `<div class="empty">Nothing recorded for ${monthName(viewMonth)}.</div>`;
 
   // accounts
-  $("#accts").innerHTML = S.config.accounts.length ? S.config.accounts.map(a=>`<button class="acct" data-acct="${esc(a.id)}"><small>${esc(a.type)}</small><span style="font-weight:700">${esc(a.name)}</span><b class="num ${bal[a.id]<0?"out":""}">${fmt(bal[a.id]||0)}</b></button>`).join("")
+  $("#accts").innerHTML = S.config.accounts.length ? S.config.accounts.map(a=>`<button class="acct" data-acct="${esc(a.id)}"><small>${esc(a.type)}</small><span style="font-weight:700">${esc(a.name)}</span><b class="num ${bal[a.id]<0?"out":""}">${fmt(bal[a.id]||0)}</b>${a.apart?`<small>Kept aside · not in total</small>`:""}</button>`).join("")
     : `<div class="empty" style="grid-column:1/-1">Add the places your money lives: bank accounts, cash, UPI wallets, cards.</div>`;
   $("#budgets").innerHTML = Object.keys(EXP).map(c=>`<label class="tx" style="grid-template-columns:auto 1fr 120px;cursor:default"><span class="ic">${esc(EXP[c])}</span><span class="t" style="color:var(--ink)">${esc(c)}</span><input type="number" inputmode="numeric" min="0" placeholder="No limit" data-budget="${esc(c)}" value="${esc(S.config.budgets[c]||"")}" style="padding:7px 10px;font-size:15px"></label>`).join("");
 }
@@ -492,12 +492,13 @@ $("#f-fund").onsubmit=e=>{
 
 function openAcct(a){
   editAcct=a||null; $("#acct-title").textContent=a?"Edit account":"Add account"; $("#a-del").hidden=!a;
-  $("#a-name").value=a?a.name:""; $("#a-type").value=a?a.type:"Bank"; $("#a-open").value=a?a.open:0;
+  $("#a-name").value=a?a.name:""; $("#a-type").value=a?a.type:"Bank"; $("#a-open").value=a?a.open:0; $("#a-apart").checked=!!(a&&a.apart);
   $("#d-acct").showModal();
 }
 $("#f-acct").onsubmit=()=>{
   const a={id:editAcct?editAcct.id:uid(),name:$("#a-name").value.trim(),type:$("#a-type").value,open:+$("#a-open").value||0};
-  if(editAcct) Object.assign(S.config.accounts.find(x=>x.id===a.id),a); else S.config.accounts.push(a);
+  if($("#a-apart").checked) a.apart=true;
+  if(editAcct){ const i=S.config.accounts.findIndex(x=>x.id===a.id); S.config.accounts[i]=a; } else S.config.accounts.push(a);
   persist("config"); render(); toast(editAcct?"Account updated":"Account added");
 };
 $("#a-del").onclick=()=>{
@@ -841,7 +842,7 @@ function openMatch(){
 }
 function matchDiff(){
   const book=balances()[$("#mt-acc").value]||0, v=$("#mt-amt").value;
-  const others=S.config.accounts.filter(a=>a.id!==$("#mt-acc").value).map(a=>`${a.name} ${fmt(balances()[a.id]||0)}`).join(", ");
+  const others=S.config.accounts.filter(a=>a.id!==$("#mt-acc").value&&!a.apart).map(a=>`${a.name} ${fmt(balances()[a.id]||0)}`).join(", ");
   const note=others?` The total on the home screen also adds ${others}.`:"";
   if(v===""){ $("#mt-diff").textContent=`Money Book shows ${fmt(book)} for this account.${note}`; return; }
   const d=Math.round((book-(+v))*100)/100;
@@ -1067,7 +1068,7 @@ function openWd(id){
   if(!(st.pot>0)){ toast("Nothing in this challenge to move yet"); return; }
   wdCh=h; $("#wd-title").textContent=`Move ${h.name} money`;
   $("#wd-amt").value=st.pot; $("#wd-amt").max=st.pot; $("#wd-date").value=today();
-  const cash=S.config.accounts.find(a=>a.type==="Cash"); accOpts("#wd-acc",cash?cash.id:S.config.accounts[0].id);
+  const cash=S.config.accounts.find(a=>a.apart)||S.config.accounts.find(a=>a.type==="Cash"); accOpts("#wd-acc",cash?cash.id:S.config.accounts[0].id);
   $("#wd-hint").textContent=`Up to ${fmt(st.pot)} is in this challenge. Your days and streak stay exactly as they are.`;
   $("#d-wd").showModal();
 }

@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Money Book">
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="app-version" content="18">
+<meta name="app-version" content="19">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>Money Book</title>
@@ -451,6 +451,7 @@ dialog .qbtn{background:var(--paper)}
     <label>Starting balance (₹)<input step="0.01" inputmode="decimal" id="a-open" type="number" value="0"></label>
   </div>
   <p class="hint">For a credit card, enter what you owe as a negative number.</p>
+  <label class="check"><input type="checkbox" id="a-apart"> Kept aside (like challenge cash): don't add it to my total</label>
   <div class="dlg-acts">
     <button type="button" class="btn danger sm" id="a-del" hidden>Delete</button><span class="spacer"></span>
     <button type="button" class="btn ghost" data-close>Cancel</button><button class="btn">Save account</button>
@@ -613,7 +614,7 @@ dialog .qbtn{background:var(--paper)}
 
 <div class="toast" id="toast" role="status"></div>
 
-<script src="vendor/supabase.js?v=18"></script>
-<script src="app.js?v=18"></script>
+<script src="vendor/supabase.js?v=19"></script>
+<script src="app.js?v=19"></script>
 </body>
 </html>
