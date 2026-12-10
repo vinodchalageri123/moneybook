@@ -1,6 +1,6 @@
 "use strict";
 // If the page and this script come from different releases (stale cache), reload once to get a matching pair.
-const APP_VERSION="17";
+const APP_VERSION="18";
 (()=>{ const m=document.querySelector('meta[name="app-version"]'); const want=m&&m.content;
   if(want&&want!==APP_VERSION){ let tried=null; try{ tried=sessionStorage.getItem("mb-vfix"); sessionStorage.setItem("mb-vfix",want); }catch(e){}
     if(tried!==want){ location.reload(); } } })();
@@ -841,19 +841,23 @@ function openMatch(){
 }
 function matchDiff(){
   const book=balances()[$("#mt-acc").value]||0, v=$("#mt-amt").value;
-  if(v===""){ $("#mt-diff").textContent=`Money Book shows ${fmt(book)} for this account.`; return; }
+  const others=S.config.accounts.filter(a=>a.id!==$("#mt-acc").value).map(a=>`${a.name} ${fmt(balances()[a.id]||0)}`).join(", ");
+  const note=others?` The total on the home screen also adds ${others}.`:"";
+  if(v===""){ $("#mt-diff").textContent=`Money Book shows ${fmt(book)} for this account.${note}`; return; }
   const d=Math.round((book-(+v))*100)/100;
-  $("#mt-diff").textContent = d===0?"Already matches. Nothing to add."
+  $("#mt-diff").textContent = d===0?`Already matches. Nothing to add.${note}`
     : d>0 ? `Book shows ${fmt(book)}. Adds ${fmt(d)} of untracked spending.` : `Book shows ${fmt(book)}. Adds ${fmt(-d)} of unrecorded money in.`;
 }
 $("#mt-amt").oninput=matchDiff; $("#mt-acc").onchange=matchDiff;
 $("#f-match").onsubmit=e=>{
-  const acc=$("#mt-acc").value, v=$("#mt-amt").value; if(v===""){ e.preventDefault(); return; }
+  e.preventDefault();
+  const acc=$("#mt-acc").value, v=$("#mt-amt").value; if(v==="") return;
   const d=Math.round(((balances()[acc]||0)-(+v))*100)/100;
-  if(d===0){ toast("Already matches"); return; }
+  $("#d-match").close();
+  if(d===0){ toast(`${accName(acc)} already matches ${fmt(+v)}`); return; }
   const t={id:uid(),acc,date:today(),cat:"Other",amount:Math.abs(d),
     type:d>0?"expense":"income",note:d>0?`Miscellaneous – untracked spends (matched to bank: ${fmt(+v)})`:`Unrecorded money in (matched to bank: ${fmt(+v)})`};
-  persist(putTx(t)); render(); toast("Balance matched");
+  persist(putTx(t)); render(); toast(`${accName(acc)} now shows ${fmt(+v)}`);
 };
 
 document.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>b.closest("dialog").close());
