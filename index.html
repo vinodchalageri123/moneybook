@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Money Book">
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="app-version" content="21">
+<meta name="app-version" content="22">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>Money Book</title>
@@ -58,6 +58,11 @@ header{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var
 nav{max-width:880px;margin:0 auto;display:flex;gap:4px;padding:8px 12px 0;overflow-x:auto}
 nav a{padding:8px 12px 10px;color:var(--muted);text-decoration:none;font-weight:600;border-bottom:3px solid transparent;white-space:nowrap}
 nav a[aria-current="page"]{color:var(--ink);border-color:var(--gold)}
+.nav-arr{flex:none;background:none;border:0;color:var(--muted);font:600 14px Manrope,sans-serif;padding:8px 10px 10px;white-space:nowrap}
+.arr-list{display:grid;gap:6px;margin:6px 0 14px}
+.arr-row{display:grid;grid-template-columns:1fr auto auto;gap:6px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:6px 6px 6px 12px;background:var(--paper);font-weight:600}
+.arr-row button{width:40px;height:36px;border-radius:8px;border:1px solid var(--line);background:var(--sheet);font-size:16px}
+.arr-row button:disabled{opacity:.3}
 
 main{max-width:880px;margin:0 auto;padding:20px 18px 120px}
 section[hidden],[hidden]{display:none!important}
@@ -324,6 +329,7 @@ dialog .qbtn{background:var(--paper)}
     <a href="#goals">Goals</a>
     <a href="#challenges">Challenges</a>
     <a href="#accounts">Accounts</a>
+    <button type="button" class="nav-arr" id="arrange" aria-label="Arrange tabs and Insights sections">⇅ Arrange</button>
   </nav>
 </header>
 
@@ -569,6 +575,16 @@ dialog .qbtn{background:var(--paper)}
   <div class="dlg-acts"><button type="button" class="link" id="q-more">Received or moved money</button><span class="spacer"></span><button type="button" class="btn ghost" data-close>Close</button></div>
 </form></dialog>
 
+<dialog id="d-arr"><form class="dlg" id="f-arr">
+  <h3>Arrange</h3>
+  <p class="hint">Move things up or down. Saved to your account, so it's the same on every device.</p>
+  <h4 style="margin:12px 0 0">Tabs</h4>
+  <div class="arr-list" id="arr-tabs"></div>
+  <h4 style="margin:4px 0 0">Insights sections</h4>
+  <div class="arr-list" id="arr-ins"></div>
+  <div class="dlg-acts"><button type="button" class="btn ghost" id="arr-reset">Reset</button><span class="spacer"></span><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn">Save</button></div>
+</form></dialog>
+
 <dialog id="d-imp"><form class="dlg" id="f-imp">
   <div class="qhead"><h3>From screenshot</h3><button type="button" class="link" data-close>Cancel</button></div>
   <p class="hint" id="imp-status" aria-live="polite"></p>
@@ -662,7 +678,7 @@ dialog .qbtn{background:var(--paper)}
 
 <div class="toast" id="toast" role="status"></div>
 
-<script src="vendor/supabase.js?v=21"></script>
-<script src="app.js?v=21"></script>
+<script src="vendor/supabase.js?v=22"></script>
+<script src="app.js?v=22"></script>
 </body>
 </html>

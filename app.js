@@ -1,6 +1,6 @@
 "use strict";
 // If the page and this script come from different releases (stale cache), reload once to get a matching pair.
-const APP_VERSION="21";
+const APP_VERSION="22";
 (()=>{ const m=document.querySelector('meta[name="app-version"]'); const want=m&&m.content;
   if(want&&want!==APP_VERSION){ let tried=null; try{ tried=sessionStorage.getItem("mb-vfix"); sessionStorage.setItem("mb-vfix",want); }catch(e){}
     if(tried!==want){ location.reload(); } } })();
@@ -37,6 +37,7 @@ function normalize(x){
   if(Array.isArray(c.buttons)) out.config.buttons=c.buttons.filter(b=>b&&typeof b.name==="string"&&b.name.trim()).slice(0,60)
     .map(b=>({id:clip(b.id||uid(),64),name:clip(b.name,24),emoji:clip(b.emoji||"•",8),cat:clip(b.cat||"Other",24)}));
   if(c.cats&&typeof c.cats==="object") Object.keys(c.cats).slice(0,40).forEach(k=>{ const n=clip(k,24).trim(); if(n&&!(n in BASE_EXP)) out.config.cats[n]=clip(c.cats[k]||"🏷️",8); });
+  if(c.layout&&typeof c.layout==="object"){ const L={}; ["tabs","insights"].forEach(k=>{ if(Array.isArray(c.layout[k])) L[k]=c.layout[k].filter(v=>typeof v==="string").map(v=>clip(v,20)).slice(0,20); }); out.config.layout=L; }
   if(c.payees&&typeof c.payees==="object") Object.keys(c.payees).slice(0,1500).forEach(k=>{ const v=c.payees[k]; if(typeof v==="string"&&v) (out.config.payees=out.config.payees||{})[clip(k,80)]=clip(v,24); });
   const m=x.months||{};
   Object.keys(m).forEach(k=>{ if(/^\d{4}-\d{2}$/.test(k)&&Array.isArray(m[k])) out.months[k]=m[k].filter(t=>t&&typeof t==="object"&&typeof t.amount==="number"&&t.amount>0&&/^\d{4}-\d{2}-\d{2}$/.test(t.date||"")&&["expense","income","transfer","save"].includes(t.type)); });
@@ -293,6 +294,7 @@ function render(){
   renderGoals("#goals-mini", true); renderGoals("#goals", false);
   renderChallenges();
   renderPlan();
+  applyTabs();
   if(!$("#v-insights").hidden) renderInsights();
   $("#quick").innerHTML=buttons().map(b=>btnTile(b,false)).join("");
 
@@ -453,7 +455,8 @@ function renderInsights(){
   const topPlaces=Object.values(places).sort((a,b)=>b.amt-a.amt).slice(0,6);
   const maxCat=ranked.length?ranked[0][1].amt:1, maxPlace=topPlaces.length?topPlaces[0].amt:1;
   const title=inRange==="all"?"All time":new Date(inRange+"-01T00:00:00").toLocaleDateString("en-IN",{month:"long",year:"numeric"});
-  $("#in-body").innerHTML=`
+  const cards={};
+  cards.summary=`
     <div class="in-hero">
       <div class="lbl">Spent · ${esc(title)}${inHide?" · without EMI & rent":""}</div>
       <div class="big num">${fmt(spent)}</div>
@@ -464,21 +467,22 @@ function renderInsights(){
         <div class="in-tile"><b class="num" style="color:var(--in)">${fmt(inn)}</b><span>money in</span></div>
         <div class="in-tile"><b class="num">${fmt(saved)}</b><span>put into goals & challenges</span></div>
       </div>
-    </div>
-    ${spent?`<div class="in-card"><h3>Where it went</h3><p class="sub">${ranked.length} categor${ranked.length===1?"y":"ies"} · ${spend.length} payments</p>
+    </div>`;
+  cards.split=`${spent?`<div class="in-card"><h3>Where it went</h3><p class="sub">${ranked.length} categor${ranked.length===1?"y":"ies"} · ${spend.length} payments</p>
       <div class="in-stack" role="img" aria-label="Share of spending by category">${segs.map(([c,v])=>`<i style="flex:${v} 1 0;background:${c==="Other"?"var(--s-other)":col(c)}" title="${esc(c)} ${fmt(v)}"></i>`).join("")}</div>
-      <div class="in-leg">${segs.map(([c,v])=>`<div><span class="sw" style="background:${c==="Other"?"var(--s-other)":col(c)}"></span><span>${esc(EXP[c]||"")} ${esc(c)}${c==="Other"&&Object.keys(cats).length>segs.length?" & smaller":""}</span><span class="pc num">${pct(v)}%</span><span class="am num">${fmt(v)}</span></div>`).join("")}</div></div>`:""}
-    <div class="in-card"><h3>${inRange==="all"?"Month by month":"Day by day"}</h3>
+      <div class="in-leg">${segs.map(([c,v])=>`<div><span class="sw" style="background:${c==="Other"?"var(--s-other)":col(c)}"></span><span>${esc(EXP[c]||"")} ${esc(c)}${c==="Other"&&Object.keys(cats).length>segs.length?" & smaller":""}</span><span class="pc num">${pct(v)}%</span><span class="am num">${fmt(v)}</span></div>`).join("")}</div></div>`:""}`;
+  cards.trend=`<div class="in-card"><h3>${inRange==="all"?"Month by month":"Day by day"}</h3>
       <p class="sub">${inRange==="all"?"Spent and money in each month. Tap a bar for the amount.":"What you spent each day. Tap a bar for the amount."}</p>
-      <div class="in-chart" id="in-trend"></div></div>
-    ${ranked.length?`<div class="in-card"><h3>Categories</h3><p class="sub">${inRange!=="all"&&Object.keys(S.config.budgets||{}).length?"With your monthly limits where you've set one.":"Biggest first."}</p><div class="in-rank">
+      <div class="in-chart" id="in-trend"></div></div>`;
+  cards.cats=`${ranked.length?`<div class="in-card"><h3>Categories</h3><p class="sub">${inRange!=="all"&&Object.keys(S.config.budgets||{}).length?"With your monthly limits where you've set one.":"Biggest first."}</p><div class="in-rank">
       ${ranked.map(([c,v])=>{ const b=inRange!=="all"&&+S.config.budgets[c]>0?+S.config.budgets[c]:0;
         return `<div><div class="r1"><span>${esc(EXP[c]||"•")} ${esc(c)} <small>· ${v.n} payment${v.n===1?"":"s"}</small></span><b class="num">${fmt(v.amt)}</b></div>
         <div class="r2"><div class="track"><div class="fill" style="width:${Math.max(2,(b?Math.min(1,v.amt/b):v.amt/maxCat)*100)}%;background:${col(c)}"></div></div><small class="${b&&v.amt>b?"over":""}">${b?(v.amt>b?`${fmt(v.amt-b)} over ${fmt(b)}`:`of ${fmt(b)} limit`):`${pct(v.amt)}%`}</small></div></div>`; }).join("")}
-    </div></div>`:""}
-    ${topPlaces.length?`<div class="in-card"><h3>Where you pay most</h3><p class="sub">By what you wrote in the note or who you paid.</p><div class="in-rank">
+    </div></div>`:""}`;
+  cards.places=`${topPlaces.length?`<div class="in-card"><h3>Where you pay most</h3><p class="sub">By what you wrote in the note or who you paid.</p><div class="in-rank">
       ${topPlaces.map(p=>`<div><div class="r1"><span>${esc(p.name)} <small>· ${p.n}×</small></span><b class="num">${fmt(p.amt)}</b></div><div class="r2"><div class="track"><div class="fill" style="width:${Math.max(2,p.amt/maxPlace*100)}%;background:var(--s1)"></div></div></div></div>`).join("")}
     </div></div>`:""}`;
+  $("#in-body").innerHTML=layoutOrder("insights").map(k=>cards[k]||"").join("");
   drawTrend(all,spendOf);
 }
 function drawTrend(all,spendOf){
@@ -525,6 +529,33 @@ function drawTrend(all,spendOf){
 }
 $("#in-range").addEventListener("click",e=>{ const b=e.target.closest("[data-inr]"); if(!b) return; inRange=b.dataset.inr; lsSet("mb-in-range",inRange); renderInsights(); });
 $("#in-opts").addEventListener("click",e=>{ if(!e.target.closest("[data-inhide]")) return; inHide=!inHide; lsSet("mb-in-hide",inHide?"1":"0"); renderInsights(); });
+
+
+/* ---------- arrange tabs and Insights sections ---------- */
+const LAYOUT={tabs:{overview:"Overview",plan:"Plan",insights:"Insights",transactions:"Transactions",goals:"Goals",challenges:"Challenges",accounts:"Accounts"},
+  insights:{summary:"Spent summary",split:"Where it went",trend:"Month by month / day by day",cats:"Categories",places:"Where you pay most"}};
+function layoutOrder(k,from){
+  const def=Object.keys(LAYOUT[k]), saved=((from||S.config.layout||{})[k]||[]).filter(x=>def.includes(x));
+  return saved.concat(def.filter(x=>!saved.includes(x)));
+}
+function applyTabs(){
+  const nav=document.querySelector("nav"), arr=$("#arrange");
+  layoutOrder("tabs").forEach(id=>{ const a=nav.querySelector(`a[href="#${id}"]`); if(a) nav.insertBefore(a,arr); });
+}
+let arrDraft=null;
+function openArrange(){ arrDraft={tabs:layoutOrder("tabs"),insights:layoutOrder("insights")}; drawArrange(); $("#d-arr").showModal(); }
+function drawArrange(){
+  [["tabs","#arr-tabs"],["insights","#arr-ins"]].forEach(([k,sel])=>{
+    const list=arrDraft[k];
+    $(sel).innerHTML=list.map((id,i)=>`<div class="arr-row"><span>${esc(LAYOUT[k][id])}</span><button type="button" data-arr="${k}" data-i="${i}" data-d="-1" aria-label="Move ${esc(LAYOUT[k][id])} up" ${i===0?"disabled":""}>↑</button><button type="button" data-arr="${k}" data-i="${i}" data-d="1" aria-label="Move ${esc(LAYOUT[k][id])} down" ${i===list.length-1?"disabled":""}>↓</button></div>`).join("");
+  });
+}
+$("#d-arr").addEventListener("click",e=>{ const b=e.target.closest("[data-arr]"); if(!b) return;
+  const l=arrDraft[b.dataset.arr], i=+b.dataset.i, j=i+(+b.dataset.d); if(j<0||j>=l.length) return; [l[i],l[j]]=[l[j],l[i]]; drawArrange();
+  const again=$("#d-arr").querySelector(`[data-arr="${b.dataset.arr}"][data-i="${j}"][data-d="${b.dataset.d}"]`); (again&&!again.disabled?again:$("#d-arr").querySelector(`[data-arr="${b.dataset.arr}"][data-i="${j}"]`)).focus(); });
+$("#arr-reset").onclick=()=>{ arrDraft={tabs:Object.keys(LAYOUT.tabs),insights:Object.keys(LAYOUT.insights)}; drawArrange(); };
+$("#f-arr").onsubmit=e=>{ e.preventDefault(); S.config.layout={tabs:arrDraft.tabs,insights:arrDraft.insights}; persist("config"); applyTabs(); render(); $("#d-arr").close(); toast("Layout saved"); };
+$("#arrange").onclick=openArrange;
 
 /* ---------- routing ---------- */
 const VIEWS=["overview","plan","insights","transactions","goals","challenges","accounts"];
