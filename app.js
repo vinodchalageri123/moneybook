@@ -1,6 +1,6 @@
 "use strict";
 // If the page and this script come from different releases (stale cache), reload once to get a matching pair.
-const APP_VERSION="22";
+const APP_VERSION="23";
 (()=>{ const m=document.querySelector('meta[name="app-version"]'); const want=m&&m.content;
   if(want&&want!==APP_VERSION){ let tried=null; try{ tried=sessionStorage.getItem("mb-vfix"); sessionStorage.setItem("mb-vfix",want); }catch(e){}
     if(tried!==want){ location.reload(); } } })();
@@ -539,9 +539,37 @@ function layoutOrder(k,from){
   return saved.concat(def.filter(x=>!saved.includes(x)));
 }
 function applyTabs(){
-  const nav=document.querySelector("nav"), arr=$("#arrange");
-  layoutOrder("tabs").forEach(id=>{ const a=nav.querySelector(`a[href="#${id}"]`); if(a) nav.insertBefore(a,arr); });
+  const nav=document.querySelector("nav");
+  layoutOrder("tabs").forEach(id=>{ const a=nav.querySelector(`a[href="#${id}"]`); if(a) nav.appendChild(a); });
 }
+// Press and hold a tab to move it left or right
+let tmId=null, tmTimer=null, tmStart=null, tmJustOpened=false;
+function tabMoveOpen(id){
+  tmId=id; tmJustOpened=true; document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("moving",a.getAttribute("href")==="#"+id));
+  $("#tabmove").hidden=false; tabMoveSync(); if(navigator.vibrate) try{navigator.vibrate(15);}catch(e){}
+}
+function tabMoveSync(){
+  const order=layoutOrder("tabs"), i=order.indexOf(tmId);
+  $("#tm-name").textContent=`Move “${LAYOUT.tabs[tmId]}”`;
+  $("#tabmove").querySelector('[data-tm="first"]').disabled=i===0; $("#tabmove").querySelector('[data-tm="-1"]').disabled=i===0;
+  $("#tabmove").querySelector('[data-tm="1"]').disabled=i===order.length-1;
+  const a=document.querySelector(`nav a[href="#${tmId}"]`); if(a&&a.scrollIntoView) a.scrollIntoView({block:"nearest",inline:"nearest"});
+}
+function tabMoveClose(){ tmId=null; $("#tabmove").hidden=true; document.querySelectorAll("nav a.moving").forEach(a=>a.classList.remove("moving")); }
+const navEl=document.querySelector("nav");
+navEl.addEventListener("pointerdown",e=>{ const a=e.target.closest("a"); if(!a) return; tmStart=[e.clientX,e.clientY]; tmJustOpened=false;
+  clearTimeout(tmTimer); tmTimer=setTimeout(()=>tabMoveOpen(a.getAttribute("href").slice(1)),450); });
+navEl.addEventListener("pointermove",e=>{ if(tmStart&&Math.hypot(e.clientX-tmStart[0],e.clientY-tmStart[1])>8) clearTimeout(tmTimer); });
+["pointerup","pointercancel","pointerleave"].forEach(ev=>navEl.addEventListener(ev,()=>{ clearTimeout(tmTimer); tmStart=null; }));
+navEl.addEventListener("contextmenu",e=>{ if(e.target.closest("a")) e.preventDefault(); });
+navEl.addEventListener("click",e=>{ const a=e.target.closest("a"); if(!a) return;
+  if(tmJustOpened){ e.preventDefault(); tmJustOpened=false; return; }          // the long-press shouldn't also switch tabs
+  if(tmId){ e.preventDefault(); tabMoveOpen(a.getAttribute("href").slice(1)); tmJustOpened=false; } });
+$("#tabmove").addEventListener("click",e=>{ const b=e.target.closest("[data-tm]"); if(!b||!tmId) return;
+  if(b.dataset.tm==="done"){ tabMoveClose(); return; }
+  const order=layoutOrder("tabs"), i=order.indexOf(tmId); order.splice(i,1);
+  const j=b.dataset.tm==="first"?0:Math.max(0,Math.min(order.length,i+(+b.dataset.tm))); order.splice(j,0,tmId);
+  S.config.layout={...(S.config.layout||{}),tabs:order}; persist("config"); applyTabs(); tabMoveSync(); });
 let arrDraft=null;
 function openArrange(){ arrDraft={tabs:layoutOrder("tabs"),insights:layoutOrder("insights")}; drawArrange(); $("#d-arr").showModal(); }
 function drawArrange(){
@@ -553,8 +581,8 @@ function drawArrange(){
 $("#d-arr").addEventListener("click",e=>{ const b=e.target.closest("[data-arr]"); if(!b) return;
   const l=arrDraft[b.dataset.arr], i=+b.dataset.i, j=i+(+b.dataset.d); if(j<0||j>=l.length) return; [l[i],l[j]]=[l[j],l[i]]; drawArrange();
   const again=$("#d-arr").querySelector(`[data-arr="${b.dataset.arr}"][data-i="${j}"][data-d="${b.dataset.d}"]`); (again&&!again.disabled?again:$("#d-arr").querySelector(`[data-arr="${b.dataset.arr}"][data-i="${j}"]`)).focus(); });
-$("#arr-reset").onclick=()=>{ arrDraft={tabs:Object.keys(LAYOUT.tabs),insights:Object.keys(LAYOUT.insights)}; drawArrange(); };
-$("#f-arr").onsubmit=e=>{ e.preventDefault(); S.config.layout={tabs:arrDraft.tabs,insights:arrDraft.insights}; persist("config"); applyTabs(); render(); $("#d-arr").close(); toast("Layout saved"); };
+$("#arr-reset").onclick=()=>{ arrDraft={tabs:layoutOrder("tabs"),insights:Object.keys(LAYOUT.insights)}; drawArrange(); };
+$("#f-arr").onsubmit=e=>{ e.preventDefault(); S.config.layout={...(S.config.layout||{}),insights:arrDraft.insights}; persist("config"); applyTabs(); render(); $("#d-arr").close(); toast("Layout saved"); };
 $("#arrange").onclick=openArrange;
 
 /* ---------- routing ---------- */
