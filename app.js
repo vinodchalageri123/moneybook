@@ -1,6 +1,6 @@
 "use strict";
 // If the page and this script come from different releases (stale cache), reload once to get a matching pair.
-const APP_VERSION="23";
+const APP_VERSION="24";
 (()=>{ const m=document.querySelector('meta[name="app-version"]'); const want=m&&m.content;
   if(want&&want!==APP_VERSION){ let tried=null; try{ tried=sessionStorage.getItem("mb-vfix"); sessionStorage.setItem("mb-vfix",want); }catch(e){}
     if(tried!==want){ location.reload(); } } })();
@@ -791,10 +791,13 @@ function autoCat(){
   $("#q-cat").value=g?g.cat:"Other"; $("#q-newcat-l").hidden=true;
   $("#q-why").textContent=g?`Category picked from ${g.why}. Change it if it's wrong.`:($("#q-note").value.trim()?"No match, so it goes to Other. Pick a category if you like.":"");
 }
+// Money kept aside (like challenge cash) is never the default "paid from": pick it on purpose each time
+function defaultAcc(){ const saved=lsGet("mb-acc"), ok=S.config.accounts.filter(a=>!a.apart);
+  return (ok.find(a=>a.id===saved)||ok[0]||S.config.accounts[0]).id; }
+const isApart=id=>!!(S.config.accounts.find(a=>a.id===id)||{}).apart;
 function openQuick(btnId){
   if(!S.config.accounts.length){ toast("Add an account first"); location.hash="accounts"; openAcct(); return; }
-  const saved=lsGet("mb-acc");
-  qAcc=S.config.accounts.some(a=>a.id===saved)?saved:S.config.accounts[0].id; qDay="today"; qBtn=null; qCatManual=false;
+  qAcc=defaultAcc(); qDay="today"; qBtn=null; qCatManual=false;
   $("#q-amt").value=""; $("#q-note").value=""; $("#q-newcat").value=""; $("#q-newcat-l").hidden=true; $("#q-why").textContent="";
   catOptions("#q-cat","Other");
   renderQuickTiles(); renderQuickPicks();
@@ -812,7 +815,8 @@ function pickButton(id){
 }
 function renderQuickPicks(){
   $("#q-day").innerHTML=[["today","Today"],["yesterday","Yesterday"]].map(([v,l])=>`<button type="button" class="chip" data-qday="${v}" aria-pressed="${qDay===v}">${l}</button>`).join("");
-  $("#q-acc").innerHTML=S.config.accounts.length>1?S.config.accounts.map(a=>`<button type="button" class="chip" data-qacc="${esc(a.id)}" aria-pressed="${qAcc===a.id}">${esc(a.name)}</button>`).join(""):"";
+  $("#q-acc").innerHTML=S.config.accounts.length>1?S.config.accounts.map(a=>`<button type="button" class="chip" data-qacc="${esc(a.id)}" aria-pressed="${qAcc===a.id}">${esc(a.name)}</button>`).join("")+
+    (isApart(qAcc)?`<p class="hint" style="width:100%;margin:4px 0 0;color:var(--out);font-weight:600">Paying from ${esc(accName(qAcc))}, the money kept aside. Next time it goes back to your bank.</p>`:""):"";
 }
 function qDate(){ const d=new Date(); if(qDay==="yesterday") d.setDate(d.getDate()-1); return iso(d); }
 $("#q-note").addEventListener("input",()=>{ if(qBtn){ const b=buttons().find(x=>x.id===qBtn); if(!b||$("#q-note").value.trim()!==b.name){ qBtn=null; qCatManual=false; renderQuickTiles(); } } autoCat(); });
@@ -832,7 +836,7 @@ $("#d-quick").addEventListener("click",e=>{
   const el=e.target.closest("[data-qday],[data-qacc],[data-qb]"); if(!el) return;
   if(el.dataset.qb){ pickButton(el.dataset.qb); return; }
   if(el.dataset.qday){ qDay=el.dataset.qday; renderQuickPicks(); return; }
-  if(el.dataset.qacc){ qAcc=el.dataset.qacc; lsSet("mb-acc",qAcc); renderQuickPicks(); }
+  if(el.dataset.qacc){ qAcc=el.dataset.qacc; if(!isApart(qAcc)) lsSet("mb-acc",qAcc); renderQuickPicks(); }
 });
 $("#q-more").onclick=()=>{ const amt=+$("#q-amt").value||""; $("#d-quick").close(); openTx(null,{type:"income",amount:amt,cat:"Salary",acc:qAcc,date:qDate()}); };
 // Overview tiles open the quick screen with that button chosen
@@ -872,7 +876,7 @@ function loadImporter(){
 function openImport(){
   if(!S.config.accounts.length){ toast("Add an account first"); return; }
   if($("#d-quick").open) $("#d-quick").close();
-  const saved=lsGet("mb-acc"); impAcc=S.config.accounts.some(a=>a.id===saved)?saved:S.config.accounts[0].id;
+  impAcc=defaultAcc();
   impRows=[]; renderImport(); $("#imp-status").textContent="";
   $("#imp-file").value=""; $("#imp-file").click();
 }
@@ -958,7 +962,7 @@ $("#imp-list").addEventListener("change",e=>{
 $("#imp-list").addEventListener("input",e=>{ const r=impRow(e.target); if(r&&e.target.dataset.f==="amount"){ r.amount=Math.round(+e.target.value*100)/100; impSaveLabel(); } });
 $("#imp-list").addEventListener("click",e=>{ const b=e.target.closest('[data-f="dir"]'); if(!b) return; const r=impRow(b);
   r.dir=r.dir==="in"?"out":"in"; suggest(r); markDuplicates(); renderImport(); });
-$("#imp-acc").addEventListener("click",e=>{ const b=e.target.closest("[data-impacc]"); if(!b) return; impAcc=b.dataset.impacc; lsSet("mb-acc",impAcc); renderImport(); });
+$("#imp-acc").addEventListener("click",e=>{ const b=e.target.closest("[data-impacc]"); if(!b) return; impAcc=b.dataset.impacc; if(!isApart(impAcc)) lsSet("mb-acc",impAcc); renderImport(); });
 $("#imp-file").addEventListener("change",e=>{ const fs=[...e.target.files].slice(0,10); e.target.value=""; if(fs.length) readShots(fs); else if(!impRows.length&&$("#d-imp").open) $("#d-imp").close(); });
 $("#imp-more").onclick=()=>$("#imp-file").click();
 $("#imp-addrow").onclick=()=>{ impRows.push({id:uid(),name:"",amount:0,date:today(),dir:"out",cat:"",on:true,manual:true}); renderImport();
