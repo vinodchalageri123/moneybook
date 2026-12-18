@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Money Book">
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="app-version" content="25">
+<meta name="app-version" content="26">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>Money Book</title>
@@ -251,6 +251,17 @@ dialog .qbtn{background:var(--paper)}
 .in-rank .fill{height:100%;border-radius:4px}
 .in-rank small{color:var(--muted);font-size:12px;white-space:nowrap}
 .in-rank .over{color:var(--out);font-weight:700}
+/* bank SMS */
+.sms-row{padding:12px 14px;border-top:1px solid var(--line)} .sms-row:first-child{border-top:0}
+.sms-top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.sms-top small{display:block;color:var(--muted);font-size:12.5px;margin-top:2px}
+.sms-act{display:grid;grid-template-columns:1fr 1fr auto auto;gap:6px;margin-top:8px;align-items:center}
+.sms-act input,.sms-act select{min-width:0;padding:8px 10px;font-size:14px;min-height:38px}
+.sms-act select.need{border-color:var(--out)}
+@media (max-width:520px){.sms-act{grid-template-columns:1fr auto auto}.sms-act input{grid-column:1/-1}}
+.sms-steps{padding-left:20px;margin:8px 0 12px;display:grid;gap:8px;font-size:14px;line-height:1.45}
+.sms-steps code{background:var(--paper);border:1px solid var(--line);border-radius:5px;padding:0 4px;font-size:13px}
+.copyrow{display:flex;gap:6px;margin-top:4px}.copyrow input{flex:1;min-width:0;font-family:ui-monospace,monospace;font-size:12.5px}
 /* Import from screenshot */
 .imp-row{display:grid;grid-template-columns:auto 1fr;gap:8px 10px;padding:12px;border-top:1px solid var(--line)}
 .imp-row:first-child{border-top:0}
@@ -355,6 +366,10 @@ dialog .qbtn{background:var(--paper)}
       </div>
       <button class="match-link" data-match="1">Bank balance different? Match it</button>
     </div>
+    <div class="block" id="tosort-block" hidden>
+      <div class="block-head"><h3>To sort <span id="tosort-n"></span></h3><span class="hint" style="margin:0">From your bank SMS</span></div>
+      <div class="list" id="tosort"></div>
+    </div>
     <div class="block" id="quick-block">
       <div class="block-head"><h3>Quick add</h3><button class="link" data-editbtns="1">Edit buttons</button></div>
       <div class="qbtns" id="quick"></div>
@@ -429,6 +444,10 @@ dialog .qbtn{background:var(--paper)}
   <section id="v-accounts" hidden>
     <div class="block-head"><h3>Where your money is kept</h3><button class="btn sm" id="new-acct">Add account</button></div>
     <div class="accts" id="accts"></div>
+    <div class="block">
+      <div class="block-head"><h3>Auto-add from bank SMS</h3><button class="btn sm" id="sms-setup">Set up</button></div>
+      <p class="hint">Your bank's payment SMS adds the entry for you. Payees you've used before go straight in; new ones wait in "To sort" on Overview.</p>
+    </div>
     <div class="block">
       <div class="block-head"><h3>Monthly limits</h3></div>
       <p class="hint" style="margin-bottom:10px">Set a spending limit per category. Overview shows a striped bar when you cross it.</p>
@@ -587,6 +606,22 @@ dialog .qbtn{background:var(--paper)}
   <div class="dlg-acts"><button type="button" class="link" id="q-more">Received or moved money</button><span class="spacer"></span><button type="button" class="btn ghost" data-close>Close</button></div>
 </form></dialog>
 
+<dialog id="d-sms"><form class="dlg" id="f-sms" method="dialog">
+  <div class="qhead"><h3>Auto-add from bank SMS</h3><button type="button" class="link" data-close>Close</button></div>
+  <p class="hint">Status: <b id="sms-state">…</b></p>
+  <ol class="sms-steps">
+    <li>Tap <b>Make my key</b>. Copy it. It's shown only once and works like a password, so don't share it or post it anywhere.</li>
+    <li>Install <b>MacroDroid</b> from the Play Store (free).</li>
+    <li>New macro → Trigger <b>SMS received</b> → Any number → Content <b>matches</b> <code>*ICICI*debited*</code>. Add a second SMS trigger that matches <code>*credited with*ICICI*</code>. Only your bank's payment messages match; OTPs and other texts stay on your phone. (Money Book also throws away any code it ever receives.)</li>
+    <li>Action <b>HTTP request</b>: method <b>POST</b>, the URL below, body = <b>[sms_message]</b> (magic text), content type <b>text/plain</b>. Add a header named <code>x-mb-key</code> with your key as its value.</li>
+    <li>Save, allow SMS permission, and turn off battery saving for MacroDroid. Make a small payment to test it.</li>
+  </ol>
+  <label>URL<div class="copyrow"><input id="sms-url" readonly><button type="button" class="btn ghost sm" data-copy="#sms-url">Copy</button></div></label>
+  <div id="sms-keyrow" hidden><label>Your key (copy it now)<div class="copyrow"><input id="sms-key" readonly><button type="button" class="btn ghost sm" data-copy="#sms-key">Copy</button></div></label></div>
+  <p class="hint">Only the amount, payee, date and payment reference are kept, never your balance or account number. Lost your phone? Tap <b>Make my key</b> again (the old one stops working) or turn it off.</p>
+  <div class="dlg-acts"><button type="button" class="btn ghost danger" id="sms-off" hidden>Turn off</button><span class="spacer"></span><button type="button" class="btn" id="sms-make">Make my key</button></div>
+</form></dialog>
+
 <dialog id="d-arr"><form class="dlg" id="f-arr">
   <h3>Arrange Insights</h3>
   <p class="hint">Move sections up or down. Saved to your account.</p>
@@ -688,7 +723,7 @@ dialog .qbtn{background:var(--paper)}
 
 <div class="toast" id="toast" role="status"></div>
 
-<script src="vendor/supabase.js?v=25"></script>
-<script src="app.js?v=25"></script>
+<script src="vendor/supabase.js?v=26"></script>
+<script src="app.js?v=26"></script>
 </body>
 </html>

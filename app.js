@@ -1,6 +1,6 @@
 "use strict";
 // If the page and this script come from different releases (stale cache), reload once to get a matching pair.
-const APP_VERSION="25";
+const APP_VERSION="26";
 (()=>{ const m=document.querySelector('meta[name="app-version"]'); const want=m&&m.content;
   if(want&&want!==APP_VERSION){ let tried=null; try{ tried=sessionStorage.getItem("mb-vfix"); sessionStorage.setItem("mb-vfix",want); }catch(e){}
     if(tried!==want){ location.reload(); } } })();
@@ -62,11 +62,11 @@ function persist(which){
 
 let sb=null, sbUser=null, syncing=false, syncAgain=false, syncTimer=null, lastSynced=null;
 const toRow=t=>({id:String(t.id),date:t.date,type:t.type,amount:Math.round(Number(t.amount)*100)/100,cat:t.cat??null,acc:String(t.acc),to_acc:t.to??null,
-  note:t.note?clip(t.note,200):null,goal:t.goal??null,bill:t.bill??null,period:t.period??null,plan:t.plan??null,reimb:t.reimb??null});
-const rowKey=r=>JSON.stringify([r.date,r.type,r.amount,r.cat,r.acc,r.to_acc,r.note,r.goal,r.bill,r.period,r.plan,r.reimb]);
+  note:t.note?clip(t.note,200):null,goal:t.goal??null,bill:t.bill??null,period:t.period??null,plan:t.plan??null,reimb:t.reimb??null,src:t.src??null});
+const rowKey=r=>JSON.stringify([r.date,r.type,r.amount,r.cat,r.acc,r.to_acc,r.note,r.goal,r.bill,r.period,r.plan,r.reimb,r.src]);
 function fromRow(r){
   const t={id:r.id,date:r.date,type:r.type,amount:Number(r.amount),acc:r.acc};
-  [["cat","cat"],["to_acc","to"],["note","note"],["goal","goal"],["bill","bill"],["period","period"],["plan","plan"],["reimb","reimb"]].forEach(([a,b])=>{ if(r[a]!=null) t[b]=r[a]; });
+  [["cat","cat"],["to_acc","to"],["note","note"],["goal","goal"],["bill","bill"],["period","period"],["plan","plan"],["reimb","reimb"],["src","src"]].forEach(([a,b])=>{ if(r[a]!=null) t[b]=r[a]; });
   return t;
 }
 function setSync(t,state){ const el=$("#sync"); el.textContent=t; el.dataset.state=state||""; }
@@ -106,7 +106,7 @@ async function pull(){
   if(dirty.months.length||dirty.config) return;
   const rows=[];
   for(let from=0;;from+=1000){
-    const {data,error}=await sb.from("entries").select("id,date,type,amount,cat,acc,to_acc,note,goal,bill,period,plan,reimb").order("date").order("id").range(from,from+999);
+    const {data,error}=await sb.from("entries").select("id,date,type,amount,cat,acc,to_acc,note,goal,bill,period,plan,reimb,src").order("date").order("id").range(from,from+999);
     if(error) throw error; rows.push(...data); if(data.length<1000) break;
   }
   const {data:st,error:e2}=await sb.from("settings").select("config").maybeSingle(); if(e2) throw e2;
@@ -118,6 +118,7 @@ async function pull(){
   const changed=JSON.stringify(next)!==JSON.stringify(S);
   S=next; synced=ns; applyCats(); saveLocal(); saveMeta(); if(changed) render();
   if(!st){ dirty.config=true; saveMeta(); scheduleSync(); }
+  await pullInbox();
 }
 function getSbCfg(){ try{ const c=JSON.parse(lsGet(SB_KEY)||"null"); return c&&c.url&&c.key?c:null; }catch(e){ return null; } }
 function makeClient(cfg){
@@ -767,6 +768,10 @@ function renderQuickTiles(){
   $("#q-btns").innerHTML=tiles+`<button type="button" class="qbtn add" data-editbtns="1"><span class="e" aria-hidden="true">＋</span>New</button>`;
 }
 function quickSave(t){
+  // already came in from a bank SMS? then just give that one your category and note
+  const m=t.type==="expense"&&allTx().find(x=>x.src==="sms"&&x.type==="expense"&&x.date===t.date&&Math.abs(x.amount-t.amount)<0.005);
+  if(m){ const was={cat:m.cat,note:m.note}; learnPayee(m.note,t.cat,"out"); const wasAcc=m.acc; m.cat=t.cat; m.note=t.note; delete m.src; if(t.acc&&!isApart(t.acc)) m.acc=t.acc;
+    persist(mkey(m.date)); render(); toast(`Already in from your bank SMS · updated to ${t.cat}`,()=>{ m.cat=was.cat; m.note=was.note; m.acc=wasAcc; m.src="sms"; persist(mkey(m.date)); render(); }); return; }
   t.id=uid(); const k=putTx(t); persist(k); render();
   toast(`Saved ${fmt(t.amount)} · ${t.note||t.cat}`,()=>{ persist(removeTx(t)); render(); toast("Removed"); });
 }
@@ -853,6 +858,72 @@ $("#d-quick").addEventListener("click",e=>{
 $("#q-more").onclick=()=>{ const amt=+$("#q-amt").value||""; $("#d-quick").close(); openTx(null,{type:"income",amount:amt,cat:"Salary",acc:qAcc,date:qDate()}); };
 // Overview tiles open the quick screen with that button chosen
 document.addEventListener("click",e=>{ const el=e.target.closest("#quick [data-qb]"); if(el) openQuick(el.dataset.qb); });
+
+
+/* ---------- bank SMS: auto-added entries and the "to sort" list ---------- */
+let INBOX=[];
+function learnPayee(name,cat,dir){
+  const k=payeeKey(name); if(!k||k.length<3||!cat) return;
+  const pool=dir==="in"?INC:EXP; if(!(cat in pool)) return;
+  const mk=(dir==="in"?"in:":"")+k; S.config.payees=S.config.payees||{};
+  if(S.config.payees[mk]!==cat){ S.config.payees[mk]=cat; persist("config"); }
+}
+async function pullInbox(){
+  if(!sb||!sbUser) return;
+  const {data,error}=await sb.from("sms_inbox").select("id,kind,amount,payee,txn_date,suggest_cat").eq("status","pending").order("created_at").limit(100);
+  if(error){ INBOX=[]; return; }
+  const left=[];
+  for(const r of data||[]){
+    // you already logged it by hand: learn the payee from your entry and drop it from the list
+    const type=r.kind==="credit"?"income":"expense";
+    const hit=allTx().find(t=>t.type===type&&t.date===r.txn_date&&Math.abs(t.amount-r.amount)<0.005&&t.src!=="sms");
+    if(hit){ if(r.payee) learnPayee(r.payee,hit.cat,r.kind==="credit"?"in":"out"); await sb.from("sms_inbox").update({status:"dup",entry_id:String(hit.id)}).eq("id",r.id); continue; }
+    left.push(r);
+  }
+  INBOX=left; renderInbox();
+}
+function renderInbox(){
+  const box=$("#tosort"); if(!box) return;
+  $("#tosort-block").hidden=!INBOX.length;
+  $("#tosort-n").textContent=INBOX.length?`(${INBOX.length})`:"";
+  box.innerHTML=INBOX.map(r=>{ const inc=r.kind==="credit", pool=inc?INC:EXP;
+    const sug=r.suggest_cat&&r.suggest_cat in pool?r.suggest_cat:(r.payee&&payeeCat(r.payee,inc?"in":"out")||{}).cat||"";
+    return `<div class="sms-row" data-sms="${esc(r.id)}">
+      <div class="sms-top"><span><b>${esc(r.payee||(inc?"Money in":"Payment"))}</b><small>${esc(dshort(new Date(r.txn_date+"T00:00:00")))} · from bank SMS</small></span><b class="num ${inc?"in":"out"}">${inc?"+":"−"}${fmt(r.amount)}</b></div>
+      <div class="sms-act"><input type="text" data-f="note" maxlength="60" placeholder="What was it? (optional)" aria-label="Note">
+      <select data-f="cat" aria-label="Category" class="${sug?"":"need"}"><option value="" ${sug?"":"selected"} disabled>Category…</option>${Object.keys(pool).map(k=>`<option value="${esc(k)}" ${k===sug?"selected":""}>${esc(pool[k])} ${esc(k)}</option>`).join("")}</select>
+      <button type="button" class="btn sm" data-smsadd>Add</button><button type="button" class="btn ghost sm" data-smsno aria-label="Not a real spend, ignore">✕</button></div></div>`; }).join("");
+}
+$("#tosort").addEventListener("click",async e=>{
+  const row=e.target.closest("[data-sms]"); if(!row) return; const r=INBOX.find(x=>x.id===row.dataset.sms); if(!r) return;
+  if(e.target.closest("[data-smsno]")){ INBOX=INBOX.filter(x=>x!==r); renderInbox(); await sb.from("sms_inbox").update({status:"ignored"}).eq("id",r.id); return; }
+  if(!e.target.closest("[data-smsadd]")) return;
+  const cat=row.querySelector('[data-f="cat"]').value; if(!cat){ toast("Pick a category"); row.querySelector('[data-f="cat"]').focus(); return; }
+  const inc=r.kind==="credit", note=clip(row.querySelector('[data-f="note"]').value.trim(),80)||r.payee||cat;
+  const t={id:uid(),type:inc?"income":"expense",amount:+r.amount,cat,date:r.txn_date,acc:defaultAcc(),note,src:"sms"};
+  persist(putTx(t)); if(r.payee) learnPayee(r.payee,cat,inc?"in":"out");
+  INBOX=INBOX.filter(x=>x!==r); render(); renderInbox(); toast(`Added ${fmt(t.amount)} · ${cat}${r.payee?` · ${r.payee} remembered`:""}`);
+  await sb.from("sms_inbox").update({status:"added",entry_id:t.id}).eq("id",r.id);
+});
+// set-up: a secret key that only your phone has; only its fingerprint is stored
+const SMS_URL="https://gekzovocizallcfhzimn.supabase.co/functions/v1/sms-in";
+async function smsStatus(){
+  if(!sb||!sbUser){ $("#sms-state").textContent="Sign in to sync first."; return; }
+  const {data}=await sb.from("sms_keys").select("created_at").maybeSingle();
+  $("#sms-state").textContent=data?`On · key made ${dshort(new Date(data.created_at))}`:"Off";
+  $("#sms-off").hidden=!data;
+}
+$("#sms-setup").onclick=()=>{ $("#sms-key").value=""; $("#sms-keyrow").hidden=true; $("#sms-url").value=SMS_URL; $("#d-sms").showModal(); smsStatus(); };
+$("#sms-make").onclick=async()=>{
+  if(!sb||!sbUser){ toast("Sign in first"); return; }
+  const b=crypto.getRandomValues(new Uint8Array(32)), k="mb_"+btoa(String.fromCharCode(...b)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+  const h=[...new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(k)))].map(x=>x.toString(16).padStart(2,"0")).join("");
+  const {error}=await sb.from("sms_keys").upsert({user_id:sbUser.id,key_hash:h},{onConflict:"user_id"});
+  if(error){ toast("Couldn't save the key. Try again."); return; }
+  $("#sms-key").value=k; $("#sms-keyrow").hidden=false; smsStatus(); toast("New key made. Any old key stops working.");
+};
+$("#sms-off").onclick=async()=>{ if(!confirm("Turn off SMS auto-add? Your phone's key stops working.")) return; await sb.from("sms_keys").delete().eq("user_id",sbUser.id); $("#sms-keyrow").hidden=true; smsStatus(); };
+document.addEventListener("click",async e=>{ const b=e.target.closest("[data-copy]"); if(!b) return; const v=$(b.dataset.copy).value; try{ await navigator.clipboard.writeText(v); toast("Copied"); }catch(_){ $(b.dataset.copy).select(); toast("Long-press to copy"); } });
 
 /* ---------- add from a GPay / PhonePe screenshot ---------- */
 const payeeKey=n=>String(n||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
